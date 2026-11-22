@@ -1,4 +1,5 @@
 import os
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -42,6 +43,7 @@ INSTALLED_APPS = [
     "catalog",
     "shop",
     "assistant",  
+    "adminpanel",
 ]
 
 # =========================================================
@@ -261,7 +263,11 @@ LLM_MODEL = os.environ.get("LLM_MODEL", "llama-3.3-70b-versatile")
 # =========================================================
 
 LANGUAGE_CODE = "en-us"
-TIME_ZONE = "UTC"
+# When True, only products of admin-approved sellers are visible to customers.
+# Sellers that existed before this feature were approved automatically by migration.
+SELLER_APPROVAL_REQUIRED = os.environ.get("SELLER_APPROVAL_REQUIRED", "True").lower() == "true"
+
+TIME_ZONE = "Asia/Kolkata"
 
 USE_I18N = True
 USE_TZ = True
@@ -309,3 +315,17 @@ if not DEBUG:
 # =========================================================
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# =========================================================
+# GOOGLE reCAPTCHA v2 (checkbox with image challenges)
+# =========================================================
+# The secret key stays on the server. See RECAPTCHA_SETUP.md.
+RECAPTCHA_SITE_KEY = os.environ.get("RECAPTCHA_SITE_KEY", "")
+RECAPTCHA_SECRET_KEY = os.environ.get("RECAPTCHA_SECRET_KEY", "")
+
+# True while running `manage.py test`.
+TESTING = len(sys.argv) > 1 and sys.argv[1] == "test"
+if TESTING:
+    # Tests must never depend on your real key in .env or call Google. The CAPTCHA tests switch it on
+    # explicitly with override_settings(RECAPTCHA_SECRET_KEY=...).
+    RECAPTCHA_SECRET_KEY = ""

@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import AuthLayout from "../components/AuthLayout.jsx";
 import TextField from "../components/TextField.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import PasswordStrength from "../components/PasswordStrength.jsx";
 import Spinner from "../components/Spinner.jsx";
+import RecaptchaV2 from "../components/RecaptchaV2.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { parseApiError } from "../services/api.js";
 import { validateRegister } from "../utils/validation.js";
@@ -14,6 +15,8 @@ export default function Register() {
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const captchaRef = useRef(null);
   const { register } = useAuth();
   const navigate = useNavigate();
 
@@ -30,6 +33,12 @@ export default function Register() {
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length) return;
 
+    const token = captchaToken || captchaRef.current?.getToken?.();
+    if (!token) {
+      setFormError("Please complete the \"I'm not a robot\" verification.");
+      return;
+    }
+
     setSubmitting(true);
     try {
       const { terms, ...payload } = form;
@@ -37,6 +46,7 @@ export default function Register() {
         ...payload,
         name: payload.name.trim(),
         email: payload.email.trim().toLowerCase(),
+        recaptcha_token: token,
       });
       navigate("/login", {
         replace: true,
@@ -46,6 +56,8 @@ export default function Register() {
       const { message, fieldErrors } = parseApiError(error);
       setFormError(message);
       setErrors(fieldErrors);
+      captchaRef.current?.reset?.();
+      setCaptchaToken(null);
     } finally {
       setSubmitting(false);
     }
@@ -82,6 +94,11 @@ export default function Register() {
           <span>I agree to the <a href="#terms">Terms &amp; Conditions</a></span>
         </label>
         {errors.terms && <p className="field-error">{errors.terms}</p>}
+        <RecaptchaV2
+          ref={captchaRef}
+          onChange={setCaptchaToken}
+          onError={setFormError}
+        />
         <button className="btn btn-primary btn-block" disabled={submitting}>
           {submitting ? <><Spinner /> Creating account…</> : "Create Account"}
         </button>

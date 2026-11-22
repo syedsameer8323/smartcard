@@ -10,6 +10,7 @@ import { useShop } from "../../context/ShopContext.jsx";
 import { parseApiError } from "../../services/api.js";
 import { ordersApi } from "../../services/shop.js";
 import { money } from "../../utils/format.js";
+import { gstIncluded, shippingFor, useStoreSettings } from "../../utils/storeSettings.js";
 import "../../styles/checkout-payments.css";
 
 const initial = (user) => ({
@@ -123,9 +124,10 @@ export default function Checkout() {
     return () => window.clearInterval(t);
   }, [qrSession, qrSeconds > 0]);
 
+  const storeSettings = useStoreSettings();
   const subtotal = Number(cart.subtotal) || 0;
   const discount = coupon ? Number(coupon.discount_amount || coupon.discount || 0) : 0;
-  const shipping = 0;
+  const shipping = shippingFor(storeSettings, Math.max(0, subtotal - discount));
   const total = Math.max(0, subtotal - discount + shipping);
 
   if (!cart.items?.length) {
@@ -493,9 +495,10 @@ export default function Checkout() {
             )}
             <div className="sum-row"><span>Subtotal</span><b>{money(subtotal)}</b></div>
             <div className="sum-row"><span>Discount</span><b className="discount-value">−{money(discount)}</b></div>
-            <div className="sum-row"><span>Shipping</span><b>Free</b></div>
+            <div className="sum-row"><span>Shipping</span><b>{shipping > 0 ? money(shipping) : "Free"}</b></div>
             <div className="sum-row total"><span>Total</span><b>{money(total)}</b></div>
-            <small className="muted block checkout-note">Shipping is free on this order.</small>
+            {gstIncluded(storeSettings, Math.max(0, subtotal - discount)) > 0 && <small className="muted block checkout-note">Includes GST ({Number(storeSettings.gst_percent)}%): {money(gstIncluded(storeSettings, Math.max(0, subtotal - discount)))}</small>}
+            <small className="muted block checkout-note">{shipping > 0 ? "A shipping charge applies to this order." : "Shipping is free on this order."}</small>
             <button className="btn btn-primary btn-block btn-lg" disabled={busy || qrBusy}>
               {busy || qrBusy ? <><Spinner /> Processing…</> : btnLabel}
             </button>

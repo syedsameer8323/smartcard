@@ -13,3 +13,4 @@ gunicorn>=23.0
 whitenoise>=6.8
 cloudinary>=1.41
 openai>=1.40.0
+requests>=2.31

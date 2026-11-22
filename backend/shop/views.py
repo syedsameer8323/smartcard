@@ -10,12 +10,15 @@ from django.db.models import F
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from adminpanel.models import PlatformSetting
 from catalog.models import Product
 from catalog.pricing import load_active_offers, price_info
 from catalog.serializers import ProductSerializer
+from users.audit import log_action
 from users.permissions import IsCustomer
 
 from .models import CartItem, Order, OrderItem, WishlistItem, Coupon, ShippingAddress, SellerNotification, PushSubscription
@@ -103,7 +106,7 @@ class CartItemAddView(APIView):
     def post(self, request):
         s = CartAddSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        product = get_object_or_404(Product, pk=s.validated_data["product_id"], is_active=True)
+        product = get_object_or_404(Product.objects.storefront(), pk=s.validated_data["product_id"])
         if product.stock < 1:
             raise BusinessError("This product is out of stock.")
         item, _ = CartItem.objects.get_or_create(user=request.user, product=product, defaults={"quantity": 0})
@@ -133,7 +136,7 @@ class CartItemDetailView(APIView):
 
 
 def wishlist_payload(user):
-    items = WishlistItem.objects.filter(user=user, product__is_active=True).select_related("product__category", "product__seller")
+    items = WishlistItem.objects.filter(user=user, product__in=Product.objects.storefront()).select_related("product__category", "product__seller")
     return {"ids": [i.product_id for i in items], "items": ProductSerializer([i.product for i in items], many=True).data}
 
 
@@ -144,7 +147,7 @@ class WishlistView(APIView):
         return Response(wishlist_payload(request.user))
 
     def post(self, request):
-        product = get_object_or_404(Product, pk=request.data.get("product_id"), is_active=True)
+        product = get_object_or_404(Product.objects.storefront(), pk=request.data.get("product_id"))
         WishlistItem.objects.get_or_create(user=request.user, product=product)
         return Response({"message": "Saved to wishlist", **wishlist_payload(request.user)}, status=201)
 
@@ -177,15 +180,16 @@ class OrderListCreateView(APIView):
         rules = load_active_offers()
         pricing = {c.product_id: price_info(products[c.product_id], rules) for c in cart}
         subtotal = Decimal("0.00")
+        sellable = set(Product.objects.storefront().filter(id__in=list(products)).values_list("id", flat=True))
         for c in cart:
             p = products[c.product_id]
-            if not p.is_active:
+            if not p.is_active or p.id not in sellable:
                 raise BusinessError(f"'{p.name}' is no longer available. Please remove it from your cart.")
             if p.stock < c.quantity:
                 raise BusinessError(f"Only {p.stock} of '{p.name}' left in stock. Please update your cart.")
             subtotal += pricing[c.product_id]["sale_price"] * c.quantity
         coupon, discount = coupon_discount(coupon_code, subtotal, request.user, rules) if coupon_code else (None, Decimal("0.00"))
-        shipping_fee = Decimal("0.00")
+        shipping_fee = PlatformSetting.load().shipping_for(max(Decimal("0.00"), subtotal - discount))
         total = max(Decimal("0.00"), subtotal - discount + shipping_fee)
         # Keep the legacy address field populated for existing order views/integrations.
         address_parts = [data.get("house_building", ""), data.get("street", ""), data.get("locality", "")]
@@ -297,7 +301,7 @@ class CouponApplyView(APIView):
         if subtotal <= 0:
             raise BusinessError("Add products to your cart before applying a coupon.")
         coupon, discount = coupon_discount(request.data.get("code", ""), subtotal, request.user)
-        shipping = Decimal("0.00")
+        shipping = PlatformSetting.load().shipping_for(max(Decimal("0.00"), subtotal - discount))
         return Response({"code": coupon.code, "discount_amount": f"{discount:.2f}", "subtotal": f"{subtotal:.2f}",
                          "shipping_fee": f"{shipping:.2f}", "total": f"{max(Decimal('0.00'), subtotal-discount+shipping):.2f}"})
 
@@ -439,6 +443,42 @@ class RazorpayCreateView(APIView):
             return Response({"message": "Unable to initiate payment. Please retry."}, status=502)
 
 
+def finalize_online_payment(order, payment_id):
+    """Mark an online order paid and run everything that follows: confirm items, emails, coupon usage, seller alerts.
+
+    Called when the customer's browser verifies the payment AND when Razorpay's webhook reports it, so an order is
+    confirmed even if the customer closes the page. The caller must hold a lock on `order` and check it is unpaid.
+    """
+    order.payment_status = "paid"
+    order.payment_reference = payment_id
+    order.save(update_fields=["payment_status", "payment_reference"])
+    OrderItem.objects.filter(order=order, status="pending").update(status="confirmed")
+    # Schedule payment emails only after Razorpay verification succeeds.
+    customer_email = order.email or getattr(order.user, "email", "")
+    schedule_order_notification(order, customer_email, "payment_successful")
+
+    seller_emails = (
+        order.items.exclude(seller__isnull=True)
+        .values_list("seller__email", flat=True)
+        .distinct()
+    )
+    for seller_email in seller_emails:
+        if seller_email:
+            schedule_order_notification(order, seller_email, "payment_successful")
+
+
+    if order.coupon_code:
+        coupon = Coupon.objects.select_for_update().filter(code=order.coupon_code).first()
+        if coupon:
+            if order.coupon_reserved and coupon.reserved_count > 0:
+                coupon.reserved_count -= 1
+            coupon.usage_count += 1
+            coupon.save(update_fields=["reserved_count", "usage_count"])
+            order.coupon_reserved = False
+            order.save(update_fields=["coupon_reserved"])
+    notify_sellers(order, "Payment confirmed", f"Payment for order {order.code} has been verified.")
+
+
 class RazorpayVerifyView(APIView):
     permission_classes = [IsCustomer]
 
@@ -467,34 +507,7 @@ class RazorpayVerifyView(APIView):
             return Response({"message": "Install the Razorpay Python SDK to verify payment status."}, status=503)
         except Exception:
             return Response({"message": "Could not confirm payment status with Razorpay. Check order status before retrying."}, status=502)
-        order.payment_status = "paid"
-        order.payment_reference = payment_id
-        order.save(update_fields=["payment_status", "payment_reference"])
-        OrderItem.objects.filter(order=order, status="pending").update(status="confirmed")
-        # Schedule payment emails only after Razorpay verification succeeds.
-        customer_email = order.email or getattr(order.user, "email", "")
-        schedule_order_notification(order, customer_email, "payment_successful")
-
-        seller_emails = (
-            order.items.exclude(seller__isnull=True)
-            .values_list("seller__email", flat=True)
-            .distinct()
-        )
-        for seller_email in seller_emails:
-            if seller_email:
-                schedule_order_notification(order, seller_email, "payment_successful")
-
-
-        if order.coupon_code:
-            coupon = Coupon.objects.select_for_update().filter(code=order.coupon_code).first()
-            if coupon:
-                if order.coupon_reserved and coupon.reserved_count > 0:
-                    coupon.reserved_count -= 1
-                coupon.usage_count += 1
-                coupon.save(update_fields=["reserved_count", "usage_count"])
-                order.coupon_reserved = False
-                order.save(update_fields=["coupon_reserved"])
-        notify_sellers(order, "Payment confirmed", f"Payment for order {order.code} has been verified.")
+        finalize_online_payment(order, payment_id)
         return Response({"message": "Payment verified successfully.", "order": OrderSerializer(order).data})
 
 
@@ -509,6 +522,55 @@ class RazorpayFailureView(APIView):
             order.payment_status = "failed"
             order.save(update_fields=["payment_status"])
         return Response({"message": "Payment failure recorded. You can retry payment."})
+
+
+class RazorpayWebhookView(APIView):
+    """Razorpay calls this when a payment succeeds or fails, even if the customer closed the browser.
+
+    Needs RAZORPAY_WEBHOOK_SECRET (set the same secret in the Razorpay dashboard webhook).
+    """
+
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+        if not secret:
+            return Response({"message": "Webhook is not configured."}, status=503)
+        signature = request.headers.get("X-Razorpay-Signature", "")
+        expected = hmac.new(secret.encode(), request.body, hashlib.sha256).hexdigest()
+        if not signature or not hmac.compare_digest(expected, signature):
+            return Response({"message": "Invalid signature."}, status=400)
+        try:
+            payload = json.loads(request.body or b"{}")
+        except ValueError:
+            return Response({"message": "Invalid payload."}, status=400)
+
+        event = payload.get("event", "")
+        entity = ((payload.get("payload") or {}).get("payment") or {}).get("entity") or {}
+        gateway_order_id, payment_id = entity.get("order_id"), entity.get("id")
+        if event not in ("payment.captured", "payment.failed") or not gateway_order_id or not payment_id:
+            return Response({"status": "ignored"})
+
+        with transaction.atomic():
+            order = Order.objects.select_for_update().filter(
+                razorpay_order_id=gateway_order_id, payment_method__in=["razorpay", "upi_qr"]).first()
+            if order is None or order.payment_status == "paid":
+                return Response({"status": "ignored"})
+            if event == "payment.failed":
+                order.payment_status = "failed"
+                order.save(update_fields=["payment_status"])
+                return Response({"status": "recorded"})
+            if (entity.get("status") != "captured" or entity.get("currency") != "INR"
+                    or int(entity.get("amount", -1)) != int(order.total * 100)):
+                log_action(None, "payment.webhook_mismatch", order, order=order.code, payment_id=payment_id)
+                return Response({"status": "mismatch"})
+            if not order.items.exclude(status="cancelled").exists():
+                # Money arrived for an order that was already cancelled: an admin must refund it by hand.
+                log_action(None, "payment.captured_on_cancelled", order, order=order.code, payment_id=payment_id)
+                return Response({"status": "cancelled-order"})
+            finalize_online_payment(order, payment_id)
+        return Response({"status": "ok"})
 
 
 class RazorpayQRCreateView(APIView):

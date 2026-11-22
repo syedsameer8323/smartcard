@@ -160,7 +160,9 @@ export default function Orders() {
                             ? "Failed"
                             : o.payment_status === "cod_pending"
                               ? "COD Pending"
-                              : "Payment Pending"}
+                              : o.payment_status === "cod_collected"
+                                ? "COD Collected"
+                                : "Payment Pending"}
                       </small>
                     </td>
 

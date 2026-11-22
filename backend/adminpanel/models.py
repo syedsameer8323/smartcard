@@ -1,0 +1,117 @@
+from decimal import Decimal
+
+from django.conf import settings
+from django.db import models
+
+
+class AdminLevel(models.TextChoices):
+    SUPER = "super", "Super admin"
+    SUPPORT = "support", "Support staff"
+
+
+class AdminAccess(models.Model):
+    """Permission level of an admin account. Admins without a row are treated as super admins."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="admin_access")
+    level = models.CharField(max_length=10, choices=AdminLevel.choices, default=AdminLevel.SUPER)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.user_id}: {self.level}"
+
+
+class PlatformSetting(models.Model):
+    """Single-row store settings (always pk=1). Defaults keep today's behaviour: free shipping, no GST line."""
+
+    shipping_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    # Orders at or above this amount (after discounts) ship free. 0 means no free-shipping threshold.
+    free_shipping_above = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    # Product prices already include GST; this rate is only used to show the GST portion.
+    gst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"))
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def shipping_for(self, amount):
+        """Shipping charge for an order worth `amount` after discounts."""
+        if self.shipping_fee <= 0:
+            return Decimal("0.00")
+        if self.free_shipping_above > 0 and amount >= self.free_shipping_above:
+            return Decimal("0.00")
+        return self.shipping_fee
+
+
+class Banner(models.Model):
+    title = models.CharField(max_length=100)
+    subtitle = models.CharField(max_length=160, blank=True)
+    image_url = models.URLField(max_length=500)
+    link_url = models.CharField(max_length=300, blank=True)
+    is_active = models.BooleanField(default=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class SellerPayout(models.Model):
+    """Money the marketplace has paid out to a seller (bank transfer etc.), recorded by an admin."""
+
+    seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="payouts")
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    reference = models.CharField(max_length=120, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+
+class SupportTicket(models.Model):
+    class Category(models.TextChoices):
+        ORDER = "order", "Order"
+        PAYMENT = "payment", "Payment"
+        REFUND = "refund", "Refund"
+        SELLER = "seller", "Seller"
+        OTHER = "other", "Other"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        PENDING = "pending", "Waiting for customer"
+        RESOLVED = "resolved", "Resolved"
+        CLOSED = "closed", "Closed"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="support_tickets")
+    order = models.ForeignKey("shop.Order", null=True, blank=True, on_delete=models.SET_NULL, related_name="support_tickets")
+    subject = models.CharField(max_length=160)
+    category = models.CharField(max_length=10, choices=Category.choices, default=Category.OTHER)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-updated_at"]
+
+    def __str__(self):
+        return f"#{self.pk} {self.subject}"
+
+
+class TicketMessage(models.Model):
+    ticket = models.ForeignKey(SupportTicket, on_delete=models.CASCADE, related_name="messages")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    is_staff = models.BooleanField(default=False)
+    body = models.TextField(max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]

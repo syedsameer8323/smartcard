@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import AuthLayout from "../components/AuthLayout.jsx";
 import TextField from "../components/TextField.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import Spinner from "../components/Spinner.jsx";
 import GoogleButton from "../components/GoogleButton.jsx";
+import RecaptchaV2 from "../components/RecaptchaV2.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useToast } from "../components/Toast.jsx";
 import { parseApiError } from "../services/api.js";
@@ -16,6 +17,8 @@ export default function Login() {
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState(null);
+  const captchaRef = useRef(null);
   const { login, googleLogin } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -35,9 +38,19 @@ export default function Login() {
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length) return;
 
+    const token = captchaToken || captchaRef.current?.getToken?.();
+    if (!token) {
+      setFormError("Please complete the \"I'm not a robot\" verification.");
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const result = await login({ email: form.email.trim(), password: form.password });
+      const result = await login({
+        email: form.email.trim(),
+        password: form.password,
+        recaptcha_token: token,
+      });
       if (result.otp_required && result.challenge_id) {
         navigate("/verify-otp", {
           replace: true,
@@ -50,12 +63,13 @@ export default function Login() {
         });
         return;
       }
-      // Defensive fallback in case the API contract changes unexpectedly.
       throw new Error("The server did not start email verification. Please try again.");
     } catch (error) {
       const { message, fieldErrors } = parseApiError(error);
       setFormError(error.message && !error.response ? error.message : message);
       setErrors(fieldErrors);
+      captchaRef.current?.reset?.();
+      setCaptchaToken(null);
     } finally {
       setSubmitting(false);
     }
@@ -90,6 +104,11 @@ export default function Login() {
           </label>
           <Link to="/forgot-password" className="small">Forgot Password?</Link>
         </div>
+        <RecaptchaV2
+          ref={captchaRef}
+          onChange={setCaptchaToken}
+          onError={setFormError}
+        />
         <button className="btn btn-primary btn-block" disabled={submitting}>
           {submitting ? <><Spinner /> Sending verification code…</> : "Continue"}
         </button>

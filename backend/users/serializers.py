@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 from rest_framework.exceptions import APIException
 
-from .models import PUBLIC_ROLES, Role, User
+from .models import PUBLIC_ROLES, Role, SellerProfile, SellerStatus, User
 
 
 class DuplicateEmail(APIException):
@@ -14,10 +14,19 @@ class DuplicateEmail(APIException):
 
 
 class UserSerializer(serializers.ModelSerializer):
+    seller_status = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ("id", "name", "email", "role")
+        fields = ("id", "name", "email", "role", "seller_status")
         read_only_fields = fields
+
+    def get_seller_status(self, obj):
+        if obj.role != Role.SELLER:
+            return None
+        profile = getattr(obj, "seller_profile", None)
+        # Sellers created before approvals existed have no profile and keep selling.
+        return profile.status if profile else "approved"
 
 
 def _check_password(password, user=None):
@@ -52,12 +61,15 @@ class RegisterSerializer(serializers.Serializer):
         return attrs
 
     def create(self, validated):
-        return User.objects.create_user(
+        user = User.objects.create_user(
             email=validated["email"],
             password=validated["password"],
             name=validated["name"],
             role=validated["role"],
         )
+        if user.role == Role.SELLER:
+            SellerProfile.objects.create(user=user, store_name=user.name, status=SellerStatus.PENDING)
+        return user
 
 
 class LoginSerializer(serializers.Serializer):

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import ProductCard from "../../components/ProductCard.jsx";
 import HeroSection from "../../components/HeroSection.jsx";
+import BannerStrip from "../../components/BannerStrip.jsx";
 import CategoryRail from "../../components/CategoryRail.jsx";
 import BentoTile from "../../components/BentoTile.jsx";
 import Scroller from "../../components/Scroller.jsx";
@@ -58,6 +59,7 @@ export default function Home() {
           ["₹0", "shipping"],
         ]}
       />
+      <div className="container"><BannerStrip /></div>
 
       <section className="sec" id="collections">
         <div className="container">

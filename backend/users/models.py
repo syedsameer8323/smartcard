@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
@@ -81,3 +82,50 @@ class LoginOTPChallenge(models.Model):
 
     def __str__(self):
         return f"Login OTP for {self.user.email}"
+
+
+class SellerStatus(models.TextChoices):
+    PENDING = "pending", "Pending approval"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Rejected"
+    SUSPENDED = "suspended", "Suspended"
+
+
+class SellerProfile(models.Model):
+    """Marketplace standing of a seller. Only approved sellers' products appear on the storefront."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="seller_profile")
+    store_name = models.CharField(max_length=120, blank=True)
+    status = models.CharField(max_length=10, choices=SellerStatus.choices, default=SellerStatus.PENDING, db_index=True)
+    # Platform commission (%) used by the finance reports later. 10% is a placeholder default.
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("10.00"))
+    status_reason = models.CharField(max_length=300, blank=True)
+    reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.store_name or self.user.email} ({self.status})"
+
+
+class AuditLog(models.Model):
+    """Append-only record of sensitive actions (admin changes, approvals, refunds ...)."""
+
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="audit_entries")
+    action = models.CharField(max_length=60, db_index=True)
+    target_type = models.CharField(max_length=40, blank=True)
+    target_id = models.CharField(max_length=40, blank=True)
+    detail = models.JSONField(default=dict, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["target_type", "target_id"], name="users_audit_target_idx")]
+
+    def __str__(self):
+        return f"{self.action} by {self.actor_id} at {self.created_at:%Y-%m-%d %H:%M}"

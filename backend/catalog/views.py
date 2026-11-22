@@ -59,7 +59,7 @@ class ProductListView(ListAPIView):
     def get_queryset(self):
         p = self.request.query_params
         rules = load_active_offers()
-        qs = annotate_effective_price(Product.objects.filter(is_active=True).select_related("seller", "category"), rules)
+        qs = annotate_effective_price(Product.objects.storefront().select_related("seller", "category"), rules)
         if q := p.get("q", "").strip():
             qs = qs.filter(Q(name__icontains=q) | Q(description__icontains=q))
         if category := p.get("category"):
@@ -80,7 +80,7 @@ class ProductDetailView(RetrieveAPIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     serializer_class = ProductSerializer
-    queryset = Product.objects.filter(is_active=True).select_related("seller", "category")
+    queryset = Product.objects.storefront().select_related("seller", "category")
 
 
 class SellerProductViewSet(viewsets.ModelViewSet):
@@ -190,5 +190,5 @@ class ActiveOffersView(APIView):
             g["sellers"].add(r.seller_id)
             g["ends_at"] = max(g["ends_at"], r.ends_at)
         offers = [{**g, "seller_count": len(g.pop("sellers"))} for g in groups.values()]
-        product_count = Product.objects.filter(is_active=True, stock__gt=0).filter(on_offer_q(rules)).count() if rules else 0
+        product_count = Product.objects.storefront().filter(stock__gt=0).filter(on_offer_q(rules)).count() if rules else 0
         return Response({"product_count": product_count, "offers": offers})

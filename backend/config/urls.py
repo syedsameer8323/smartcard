@@ -7,4 +7,5 @@ urlpatterns = [
     path("api/", include("catalog.urls")),
     path("api/", include("shop.urls")),
     path("api/", include("assistant.urls")),  # AI Shopping Assistant
+    path("api/", include("adminpanel.urls")),  # Admin panel APIs
 ]

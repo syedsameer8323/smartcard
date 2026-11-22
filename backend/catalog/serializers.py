@@ -28,8 +28,9 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = ("id", "name", "description", "price", "sale_price", "discount_percent", "offer", "stock",
-                  "image_url", "is_active", "category", "category_detail", "seller_name", "in_stock", "created_at")
-        read_only_fields = ("id", "created_at")
+                  "image_url", "is_active", "category", "category_detail", "seller_name", "in_stock", "created_at",
+                  "admin_hidden", "admin_hidden_reason")
+        read_only_fields = ("id", "created_at", "admin_hidden", "admin_hidden_reason")
 
     def get_in_stock(self, obj):
         return obj.stock > 0

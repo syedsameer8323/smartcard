@@ -89,8 +89,13 @@ def cancel_items(order, all_items, to_cancel, *, by, reason, note=""):
             item.refund_amount = shares.get(item.id, Decimal("0.00"))
             refund_total += item.refund_amount
 
-    if all(i.status == "cancelled" for i in all_items):
+    everything_cancelled = all(i.status == "cancelled" for i in all_items)
+    if everything_cancelled:
         release_coupon(order)
+        # Shipping was charged once on the whole order, so it is refunded once, with the last cancellation.
+        if paid and order.shipping_fee and to_cancel:
+            to_cancel[-1].refund_amount += order.shipping_fee
+            refund_total += order.shipping_fee
 
     if paid and refund_total > 0:
         try:

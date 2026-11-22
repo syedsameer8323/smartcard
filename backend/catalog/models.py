@@ -19,6 +19,20 @@ class Category(models.Model):
         return self.name
 
 
+class ProductQuerySet(models.QuerySet):
+    def storefront(self):
+        """Products customers may see and buy: active, and sold by an approved seller.
+
+        Sellers without a profile pre-date the approval feature and are treated as approved.
+        """
+        qs = self.filter(is_active=True, admin_hidden=False)
+        if getattr(settings, "SELLER_APPROVAL_REQUIRED", True):
+            qs = qs.filter(
+                models.Q(seller__seller_profile__isnull=True) | models.Q(seller__seller_profile__status="approved")
+            )
+        return qs
+
+
 class Product(models.Model):
     seller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="products")
     category = models.ForeignKey(Category, on_delete=models.SET_NULL, null=True, blank=True, related_name="products")
@@ -28,8 +42,13 @@ class Product(models.Model):
     stock = models.PositiveIntegerField(default=0)
     image_url = models.URLField(max_length=500, blank=True)
     is_active = models.BooleanField(default=True)
+    # Set by an admin to take a listing off the storefront; the seller cannot undo it.
+    admin_hidden = models.BooleanField(default=False, db_index=True)
+    admin_hidden_reason = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ProductQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at"]

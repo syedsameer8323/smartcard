@@ -356,7 +356,9 @@ export default function Orders() {
                         ? "Failed"
                         : o.payment_status === "cod_pending"
                           ? "Pay on delivery"
-                          : "Pending"}
+                          : o.payment_status === "cod_collected"
+                            ? "Paid in cash"
+                            : "Pending"}
                   </span>
 
                   <small className="muted">

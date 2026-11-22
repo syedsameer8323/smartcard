@@ -37,6 +37,7 @@ export const ordersApi = {
 };
 
 export const sellerApi = {
+  profile: () => api.get("/seller/profile/"),
   stats: () => api.get("/seller/stats/"),
   products: (params) => api.get("/seller/products/", { params }),
   createProduct: (data) => api.post("/seller/products/", data),

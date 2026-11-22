@@ -75,6 +75,7 @@ export default function CustomerLayout() {
                   <div className="umenu" role="menu">
                     <div className="umenu-head"><span className="avatar sm" aria-hidden="true">{initials}</span><div><b>{user.name}</b><small>{user.email}</small></div></div>
                     <Link to="/orders" role="menuitem"><Icon name="list" size={16} />My orders</Link>
+                    <Link to="/support" role="menuitem"><Icon name="shield" size={16} />Help &amp; support</Link>
                     <Link to="/wishlist" role="menuitem"><Icon name="heart" size={16} />Wishlist</Link>
                     <Link to="/cart" role="menuitem"><Icon name="cart" size={16} />Cart</Link>
                     <button role="menuitem" onClick={async () => { await logout(); navigate("/"); }}><Icon name="logout" size={16} />Sign out</button>

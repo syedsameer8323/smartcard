@@ -5,10 +5,27 @@ import Register from "./pages/Register.jsx";
 import ForgotPassword from "./pages/ForgotPassword.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
 import VerifyOTP from "./pages/VerifyOTP.jsx";
-import { AdminDashboard } from "./pages/Dashboards.jsx";
 import { ProtectedRoute, GuestRoute } from "./routes/ProtectedRoute.jsx";
 import CustomerLayout from "./components/CustomerLayout.jsx";
 import SellerLayout from "./components/SellerLayout.jsx";
+import AdminLayout from "./components/AdminLayout.jsx";
+import AdminDashboard from "./pages/admin/Dashboard.jsx";
+import AdminUsers from "./pages/admin/Users.jsx";
+import AdminSellers from "./pages/admin/Sellers.jsx";
+import AdminAuditLog from "./pages/admin/AuditLog.jsx";
+import AdminProducts from "./pages/admin/Products.jsx";
+import AdminCategories from "./pages/admin/Categories.jsx";
+import AdminOrders from "./pages/admin/Orders.jsx";
+import AdminOrderDetail from "./pages/admin/OrderDetail.jsx";
+import AdminPayments from "./pages/admin/Payments.jsx";
+import AdminFinance from "./pages/admin/Finance.jsx";
+import AdminPromotions from "./pages/admin/Promotions.jsx";
+import AdminReports from "./pages/admin/Reports.jsx";
+import AdminSettings from "./pages/admin/Settings.jsx";
+import AdminSupport from "./pages/admin/Support.jsx";
+import AdminSupportTicket from "./pages/admin/SupportTicket.jsx";
+import AdminStaff from "./pages/admin/Staff.jsx";
+import SupportPage from "./pages/SupportPage.jsx";
 import Home from "./pages/customer/Home.jsx";
 import Shop from "./pages/customer/Shop.jsx";
 import ProductDetail from "./pages/customer/ProductDetail.jsx";
@@ -45,6 +62,7 @@ export default function App() {
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/support" element={<SupportPage />} />
         </Route>
       </Route>
 
@@ -55,11 +73,29 @@ export default function App() {
           <Route path="/seller/orders" element={<SellerOrders />} />
           <Route path="/seller/offers" element={<SellerOffers />} />
           <Route path="/seller/coupons" element={<SellerCoupons />} />
+          <Route path="/seller/support" element={<SupportPage />} />
         </Route>
       </Route>
 
       <Route element={<ProtectedRoute roles={["admin"]} />}>
-        <Route path="/admin" element={<AdminDashboard />} />
+        <Route element={<AdminLayout />}>
+          <Route path="/admin" element={<AdminDashboard />} />
+          <Route path="/admin/sellers" element={<AdminSellers />} />
+          <Route path="/admin/users" element={<AdminUsers />} />
+          <Route path="/admin/audit" element={<AdminAuditLog />} />
+          <Route path="/admin/products" element={<AdminProducts />} />
+          <Route path="/admin/categories" element={<AdminCategories />} />
+          <Route path="/admin/orders" element={<AdminOrders />} />
+          <Route path="/admin/orders/:id" element={<AdminOrderDetail />} />
+          <Route path="/admin/payments" element={<AdminPayments />} />
+          <Route path="/admin/finance" element={<AdminFinance />} />
+          <Route path="/admin/promotions" element={<AdminPromotions />} />
+          <Route path="/admin/reports" element={<AdminReports />} />
+          <Route path="/admin/settings" element={<AdminSettings />} />
+          <Route path="/admin/support" element={<AdminSupport />} />
+          <Route path="/admin/support/:id" element={<AdminSupportTicket />} />
+          <Route path="/admin/staff" element={<AdminStaff />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

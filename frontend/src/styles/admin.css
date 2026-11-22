@@ -1,0 +1,33 @@
+/* Admin panel additions. Class names are prefixed adm- so they never clash with the shared styles. */
+.adm-s-approved, .adm-s-active { background: var(--ok-bg); color: var(--ok); }
+.adm-s-pending { background: var(--amber-bg); color: var(--amber); }
+.adm-s-rejected, .adm-s-suspended, .adm-s-blocked { background: var(--err-bg); color: var(--err); }
+.adm-sub { display: block; color: var(--muted); font-size: .8rem; }
+.adm-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.adm-field { display: grid; gap: .35rem; text-align: left; margin-top: .75rem; }
+.adm-field textarea, .adm-field input { width: 100%; }
+.adm-detail { font-size: .8rem; color: var(--muted); max-width: 360px; word-break: break-word; }
+.adm-filters { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.adm-status-list { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.adm-chip { display: inline-flex; gap: .4rem; align-items: center; padding: .25rem .7rem; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: .8rem; }
+@media (max-width: 900px) { .adm-detail { max-width: 220px; } }
+.attention-static { display: flex; align-items: center; gap: .7rem; padding: .6rem; font-weight: 500; font-size: .9rem; }
+.ticket-thread { display: grid; gap: .75rem; }
+.ticket-msg { padding: .75rem 1rem; border-radius: 12px; background: var(--bg-alt); max-width: 92%; }
+.ticket-msg.staff { background: var(--ok-bg); justify-self: end; }
+.ticket-msg p { margin: .25rem 0 0; white-space: pre-wrap; word-break: break-word; }
+.ticket-meta { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; }
+.ticket-meta small { color: var(--muted); }
+.ticket-reply { display: grid; gap: .6rem; margin-top: .5rem; }
+.ticket-reply textarea { width: 100%; }
+.adm-s-open { background: var(--amber-bg); color: var(--amber); }
+.adm-s-resolved { background: var(--ok-bg); color: var(--ok); }
+.adm-s-closed { background: var(--bg-alt); color: var(--muted); }
+
+/* Sidebar: the admin menu has more entries than fit on a short screen, so the menu scrolls inside the
+   dark panel while the profile box stays pinned at the bottom. ".seller" raises the specificity so these win. */
+.seller .sidebar { height: 100vh; height: 100dvh; overflow: hidden; }
+.seller .sidebar .sidebar-top { flex: none; margin-bottom: 1rem; }
+.seller .sidebar .side-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; gap: .2rem; padding-right: 2px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
+.seller .sidebar .side-nav a { padding: .6rem .9rem; }
+.seller .sidebar .side-user { flex: none; margin-top: .75rem; }

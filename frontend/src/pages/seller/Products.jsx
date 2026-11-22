@@ -152,7 +152,7 @@ export default function Products() {
               <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th>Visible</th><th className="right">Actions</th></tr></thead>
               <tbody>{rows.map((p) => (
                 <tr key={p.id}>
-                  <td><div className="cell-product"><div className="thumb-sm"><ProductImage product={p} /></div><div><b>{p.name}</b><small className="muted">{p.category_detail?.name || "Uncategorized"}</small></div></div></td>
+                  <td><div className="cell-product"><div className="thumb-sm"><ProductImage product={p} /></div><div><b>{p.name}</b>{p.admin_hidden && <span className="status adm-s-blocked" title={p.admin_hidden_reason}>Hidden by admin{p.admin_hidden_reason ? `: ${p.admin_hidden_reason}` : ""}</span>}<small className="muted">{p.category_detail?.name || "Uncategorized"}</small></div></div></td>
                   <td>{money(p.price)}{p.discount_percent && <small className="offer-mini">{Number(p.discount_percent)}% off → {money(p.sale_price)}</small>}</td>
                   <td><span className={`stock-chip ${p.stock === 0 ? "out" : p.stock <= 5 ? "low" : "ok"}`}>{p.stock === 0 ? "Sold out" : p.stock <= 5 ? `${p.stock} · Low` : p.stock}</span></td>
                   <td><input type="checkbox" className="switch" checked={p.is_active} onChange={() => toggle(p)} aria-label={`Visible: ${p.name}`} /></td>

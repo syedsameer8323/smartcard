@@ -57,6 +57,7 @@ export default function Footer() {
           <a href="mailto:support@smartcart.example">support@smartcart.example</a>
           <span>Mon–Fri, 9am–6pm</span>
           {customer && <Link to="/orders">Track an order</Link>}
+          {customer && <Link to="/support">Help &amp; support</Link>}
         </div>
       </div>
       <div className="foot-mark" aria-hidden="true">SMARTCART</div>

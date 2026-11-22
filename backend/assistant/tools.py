@@ -149,7 +149,7 @@ def _theme_q(theme: str) -> Q:
 
 def search_products(query="", category="", max_price=None, min_price=None, in_stock_only=True, limit=8, exclude_ids=None, theme=None):
     rules = load_active_offers()
-    qs = Product.objects.filter(is_active=True).select_related("seller", "category")
+    qs = Product.objects.storefront().select_related("seller", "category")
     theme = (theme or "").lower().strip() or None
 
     if theme and theme in _THEME_KEYWORDS:
@@ -213,10 +213,10 @@ def search_by_offer(offer_query="", max_price=None, min_price=None, limit=12):
     for o in offers:
         matched.append({"id": o.id, "name": o.name, "festival": o.festival, "discount_percent": float(o.discount_percent)})
         if o.apply_to_all:
-            pids.update(Product.objects.filter(seller_id=o.seller_id, is_active=True, stock__gt=0).values_list("id", flat=True))
+            pids.update(Product.objects.storefront().filter(seller_id=o.seller_id, stock__gt=0).values_list("id", flat=True))
         else:
-            pids.update(o.products.filter(is_active=True, stock__gt=0).values_list("id", flat=True))
-    products = Product.objects.filter(id__in=pids, is_active=True).select_related("seller", "category").order_by("-created_at")[:60]
+            pids.update(o.products.storefront().filter(stock__gt=0).values_list("id", flat=True))
+    products = Product.objects.storefront().filter(id__in=pids).select_related("seller", "category").order_by("-created_at")[:60]
     results = _price_filter([_product_dict(p, rules) for p in products], min_price, max_price)[: max(1, min(int(limit or 12), 16))]
     return {"count": len(results), "products": results, "offers_matched": matched, "note": "Products covered by the matched campaign(s)."}
 
@@ -224,7 +224,7 @@ def search_by_offer(offer_query="", max_price=None, min_price=None, limit=12):
 def get_product_details(product_id: int):
     rules = load_active_offers()
     try:
-        p = Product.objects.select_related("seller", "category").get(pk=product_id, is_active=True)
+        p = Product.objects.storefront().select_related("seller", "category").get(pk=product_id)
     except Product.DoesNotExist:
         return {"error": f"Product {product_id} not found or inactive."}
     return {"product": _product_dict(p, rules)}
@@ -279,7 +279,7 @@ def get_active_offers():
 
 
 def _seed_products(product_ids):
-    return list(Product.objects.filter(id__in=product_ids, is_active=True).select_related("category", "seller"))
+    return list(Product.objects.storefront().filter(id__in=product_ids).select_related("category", "seller"))
 
 
 def _infer_domain(seeds):
@@ -337,7 +337,7 @@ def recommend_related(product_ids=None, limit=6, mode="similar", domain=None, th
     max_seed_price = min(seed_prices) if seed_prices else None
     inferred = domain or (theme if theme in _DOMAIN_KEYWORDS else None) or _infer_domain(seeds)
 
-    qs = Product.objects.filter(is_active=True, stock__gt=0).select_related("seller", "category")
+    qs = Product.objects.storefront().filter(stock__gt=0).select_related("seller", "category")
     if exclude:
         qs = qs.exclude(id__in=exclude)
 
@@ -364,14 +364,14 @@ def recommend_related(product_ids=None, limit=6, mode="similar", domain=None, th
     if mode == "accessories":
         products = [_product_dict(p, rules) for p in qs.order_by("-created_at")[:lim]]
         if not products and seed_cats:
-            qs2 = Product.objects.filter(is_active=True, stock__gt=0, category_id__in=seed_cats).exclude(id__in=exclude).select_related("seller", "category")
+            qs2 = Product.objects.storefront().filter(stock__gt=0, category_id__in=seed_cats).exclude(id__in=exclude).select_related("seller", "category")
             products = [_product_dict(p, rules) for p in qs2.order_by("-created_at")[:lim]]
         products = _filter_by_domain(products, inferred, rules, lim)
         return {"products": products, "count": len(products), "mode": "accessories", "domain": inferred, "based_on_product_ids": product_ids, "note": "Related items in the same shopping domain only."}
 
     # similar
     if seed_cats:
-        qs_sim = Product.objects.filter(is_active=True, stock__gt=0, category_id__in=seed_cats).exclude(id__in=exclude).select_related("seller", "category")
+        qs_sim = Product.objects.storefront().filter(stock__gt=0, category_id__in=seed_cats).exclude(id__in=exclude).select_related("seller", "category")
         products = [_product_dict(p, rules) for p in qs_sim.order_by("-created_at")[:lim]]
         if products:
             products = _filter_by_domain(products, inferred, rules, lim)
@@ -384,7 +384,7 @@ def recommend_related(product_ids=None, limit=6, mode="similar", domain=None, th
 def compare_products(product_ids):
     rules = load_active_offers()
     ids = [int(x) for x in product_ids[:6]]
-    products = Product.objects.filter(id__in=ids, is_active=True).select_related("seller", "category")
+    products = Product.objects.storefront().filter(id__in=ids).select_related("seller", "category")
     by_id = {p.id: _product_dict(p, rules) for p in products}
     ordered = [by_id[i] for i in ids if i in by_id]
     return {"products": ordered, "count": len(ordered)}

@@ -39,8 +39,11 @@ export function AuthProvider({ children }) {
   }, [toast]);
 
   // First stage: validate password and request an emailed OTP. No JWT is stored here.
-  const login = useCallback(async ({ email, password }) => {
-    const { data } = await authApi.login({ email, password });
+  // Forward recaptcha_token so the backend can verify the CAPTCHA.
+  const login = useCallback(async ({ email, password, recaptcha_token }) => {
+    const payload = { email, password };
+    if (recaptcha_token) payload.recaptcha_token = recaptcha_token;
+    const { data } = await authApi.login(payload);
     return data;
   }, []);
 

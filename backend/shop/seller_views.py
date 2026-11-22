@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.models import Product
+from users.models import SellerProfile, SellerStatus
 from users.permissions import IsSeller
 
 from .cancellation import SELLER_REASONS, cancel_items
@@ -234,6 +235,10 @@ class SellerOrderUpdateView(APIView):
             )
             item = target
         else:
+            if new_status == "delivered" and order.payment_method == "cod":
+                # Lock the order so two sellers delivering at once cannot both miss the "all delivered" check.
+                order = Order.objects.select_for_update().get(pk=order.pk)
+
             item.status = new_status
 
             update_fields = [
@@ -252,6 +257,17 @@ class SellerOrderUpdateView(APIView):
                 update_fields.append(timestamp_field)
 
             item.save(update_fields=update_fields)
+
+            # Cash is collected once every active item of a COD order is delivered.
+            # "cod_collected" (not "paid") keeps the online-refund logic from treating cash as a card payment.
+            if (
+                new_status == "delivered"
+                and order.payment_method == "cod"
+                and order.payment_status == "cod_pending"
+                and not order.items.exclude(status__in=("delivered", "cancelled")).exists()
+            ):
+                order.payment_status = "cod_collected"
+                order.save(update_fields=["payment_status"])
 
         # Refresh item statuses before calculating the overall status.
         new_order_status = get_order_status(order)
@@ -286,3 +302,31 @@ class SellerOrderUpdateView(APIView):
             "message": message,
             "item": SellerOrderItemSerializer(item).data,
         })
+
+class SellerProfileView(APIView):
+    """The seller's own store name and approval status (shown as a banner in the seller workspace)."""
+
+    permission_classes = [IsSeller]
+
+    @staticmethod
+    def _payload(user, profile=None):
+        profile = profile or getattr(user, "seller_profile", None)
+        if profile is None:
+            # Sellers created before approvals existed keep selling.
+            return {"store_name": user.name, "status": SellerStatus.APPROVED, "status_reason": ""}
+        return {"store_name": profile.store_name, "status": profile.status, "status_reason": profile.status_reason}
+
+    def get(self, request):
+        return Response(self._payload(request.user))
+
+    def patch(self, request):
+        store_name = str(request.data.get("store_name", "")).strip()[:120]
+        if not store_name:
+            raise BusinessError("Store name cannot be empty.")
+        profile, _ = SellerProfile.objects.get_or_create(
+            user=request.user, defaults={"status": SellerStatus.APPROVED}
+        )
+        profile.store_name = store_name
+        profile.save(update_fields=["store_name", "updated_at"])
+        # Build the reply from the row just saved, not a profile cached on request.user.
+        return Response(self._payload(request.user, profile))

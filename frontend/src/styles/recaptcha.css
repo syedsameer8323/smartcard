@@ -1,0 +1,37 @@
+.recaptcha-wrap {
+  margin: 0.85rem 0 0.35rem;
+  min-height: 78px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.recaptcha-host {
+  transform-origin: left top;
+}
+
+.recaptcha-note {
+  margin: 0.75rem 0 0.25rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--brand, #d9341a) 8%, #fff);
+  border: 1px solid color-mix(in srgb, var(--brand, #d9341a) 25%, #e5e7eb);
+  color: var(--ink, #111);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.recaptcha-note code {
+  font-size: 0.78em;
+}
+
+.recaptcha-skeleton {
+  color: var(--muted, #6b7280);
+  font-size: 0.85rem;
+  padding: 0.5rem 0;
+}
+
+@media (max-width: 400px) {
+  .recaptcha-host {
+    transform: scale(0.92);
+  }
+}

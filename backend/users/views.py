@@ -25,6 +25,8 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from .audit import client_ip
+from .captcha import verify_recaptcha
 from .models import LoginOTPChallenge, Role, User
 from .serializers import (
     ForgotPasswordSerializer,
@@ -120,10 +122,22 @@ def issue_tokens(user):
     }
 
 
+def captcha_error_response(request):
+    """None when the reCAPTCHA token is valid; otherwise a 400 response the view should return immediately."""
+    ok, message = verify_recaptcha(request.data.get("recaptcha_token"), client_ip(request))
+    if ok:
+        return None
+    return Response({"message": message}, status=status.HTTP_400_BAD_REQUEST)
+
+
 class RegisterView(PublicThrottledView):
     throttle_scope = "register"
 
     def post(self, request):
+        blocked = captcha_error_response(request)
+        if blocked:
+            return blocked
+
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
@@ -141,6 +155,10 @@ class LoginView(PublicThrottledView):
     throttle_scope = "login"
 
     def post(self, request):
+        blocked = captcha_error_response(request)
+        if blocked:
+            return blocked
+
         serializer = LoginSerializer(data=request.data, context={"request": request})
         if not serializer.is_valid():
             if "non_field_errors" in serializer.errors:
