@@ -58,6 +58,14 @@
 .fq-send:disabled{opacity:.45;cursor:not-allowed}
 .fq-note{margin:0;padding:0 .9rem .6rem;background:var(--card);text-align:center;font-size:.7rem;color:var(--muted)}
 
+/* Voice input */
+.fq-mic{flex:none;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--bg-alt);color:var(--brand-dark);display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+.fq-mic:hover{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,var(--card))}
+.fq-mic.is-listening{background:var(--brand);border-color:var(--brand);color:#fff;animation:fqMic 1.2s infinite}
+@keyframes fqMic{0%{box-shadow:0 0 0 0 rgba(217,52,26,.45)}70%{box-shadow:0 0 0 12px rgba(217,52,26,0)}100%{box-shadow:0 0 0 0 rgba(217,52,26,0)}}
+.fq-voice-status{padding:.45rem .9rem;background:color-mix(in srgb,var(--brand) 8%,var(--card));border-top:1px solid var(--line);font-size:.76rem;color:var(--brand-dark)}
+.fq-voice-status.is-error{background:#fef2f2;color:#b91c1c}
+
 /* Product cards */
 .fq-products{display:flex;flex-direction:column;gap:.5rem;width:100%}
 .fq-root.is-expanded .fq-products{display:grid;grid-template-columns:1fr 1fr;gap:.55rem}

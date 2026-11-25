@@ -11,8 +11,8 @@ from typing import Any
 
 from django.conf import settings
 
-from .tools import TOOL_SCHEMAS, run_tool
-from .intent import parse_intent, build_context_update, contextual_suggestions
+from .tools import TOOL_SCHEMAS, run_tool, smart_search, available_categories
+from .intent import parse_intent, build_context_update, contextual_suggestions, FOLLOW_UP_KINDS
 
 logger = logging.getLogger(__name__)
 
@@ -220,56 +220,107 @@ def _strip_noisy_markdown(text: str) -> str:
 
 
 
+def _money(n) -> str:
+    return f"₹{float(n):,.0f}"
+
+
+def _price_phrase(intent) -> str:
+    lo, hi = intent.min_price, intent.max_price
+    if lo is not None and hi is not None:
+        return f" between {_money(lo)} and {_money(hi)}"
+    if hi is not None:
+        return f" under {_money(hi)}"
+    if lo is not None:
+        return f" above {_money(lo)}"
+    return ""
+
+
+def _subject(intent) -> str:
+    from .intent import CONCEPTS
+    if intent.concept:
+        return CONCEPTS[intent.concept]["label"]
+    if intent.terms:
+        return " ".join(intent.terms)
+    themes = intent.themes or ([intent.theme] if intent.theme else [])
+    return " & ".join(themes)
+
+
+def _label(intent, n: int, with_price: bool = True) -> str:
+    prefix = {"price_asc": "lowest-priced ", "price_desc": "premium ", "discount": "discounted ", "new": "latest "}.get(intent.sort or "", "")
+    subj = _subject(intent)
+    noun = "product" if n == 1 else "products"
+    return f"{prefix}{subj + ' ' if subj else ''}{noun}" + (_price_phrase(intent) if with_price else "")
+
+
+def _not_found(intent, categories: list[str]) -> str:
+    subj = _subject(intent)
+    what = f"“{subj}”" if intent.terms and not intent.concept else (f"{subj} " if subj else "")
+    msg = f"I couldn't find any {what}products{_price_phrase(intent)} in our catalog right now."
+    if categories:
+        msg += f" Here's what we currently have: {', '.join(categories)}."
+    return msg
+
+
 def resolve_intent_with_tools(intent, user=None, product_ids=None, domain=None):
     """
-    Deterministic tool calls ONLY for structured intents (cart, orders, named offers,
-    chip follow-ups with product ids, clear budget+theme searches).
+    Deterministic, grounded answers for everything we can understand without an LLM:
+    account data, offers, follow-ups, and searches by product word / category / concept /
+    budget. Open-ended or policy questions return handled=False for the LLM.
 
-    Open-ended discovery ("healthy products", "gift ideas") returns handled=False
-    so the LLM can reason and call tools intelligently.
+    Results are always honest: no match → a clear message listing real categories,
+    never a made-up or off-topic product.
     """
     products, related, reply = [], [], None
     pids = list(product_ids or [])
     kind = intent.kind
 
-    # --- Account data: always deterministic ---
+    def out(reply, products=None, related=None, **extra):
+        return {"reply": reply, "products": products or [], "related": related or [], "handled": True, **extra}
+
+    if kind == "unclear":
+        return out(
+            "Sorry, I didn't catch that. Try something like “show fitness products under ₹1,000” "
+            "or “what's in my cart?”.",
+            chips=["Show me products under ₹500", "Show grocery products", "Show festival offers", "What's in my cart?"],
+        )
+    if kind == "smalltalk":
+        return out(
+            "Happy to help! Tell me what you're looking for — a category, a product, or a budget.",
+            chips=["Show me products under ₹500", "Show festival offers", "Show healthy products", "What's in my cart?"],
+        )
+
+    # --- Account data ---
     if kind == "cart":
         result = run_tool("get_cart", {}, user=user)
         if result.get("error"):
-            reply = "Please sign in to view your cart."
-        else:
-            products = result.get("items") or []
-            total = result.get("cart_total", 0)
-            reply = (
-                f"You have {len(products)} item(s) in your cart (total ₹{total:,.0f})."
-                if products else "Your cart is empty. Looking for recommendations?"
-            )
-        return {"reply": reply, "products": products, "related": related, "handled": True}
+            return out("Please sign in to view your cart.")
+        products = result.get("items") or []
+        total = result.get("cart_total", 0)
+        return out(
+            f"You have {len(products)} item{'s' if len(products) != 1 else ''} in your cart (total {_money(total)})."
+            if products else "Your cart is empty. Looking for recommendations?",
+            products,
+        )
 
     if kind == "wishlist":
         result = run_tool("get_wishlist", {}, user=user)
         if result.get("error"):
-            reply = "Please sign in to view your wishlist."
-        else:
-            products = result.get("items") or []
-            reply = (
-                f"You have {len(products)} item(s) in your wishlist."
-                if products else "Your wishlist is empty."
-            )
-        return {"reply": reply, "products": products, "related": related, "handled": True}
+            return out("Please sign in to view your wishlist.")
+        products = result.get("items") or []
+        return out(
+            f"You have {len(products)} item{'s' if len(products) != 1 else ''} in your wishlist." if products else "Your wishlist is empty.",
+            products,
+        )
 
     if kind == "orders":
         result = run_tool("get_orders", {}, user=user)
         if result.get("error"):
-            reply = "Please sign in to view your orders."
-        else:
-            orders = result.get("orders") or []
-            if not orders:
-                reply = "You have no orders yet."
-            else:
-                lines = [f"• {o['code']} — ₹{o['total']:,.0f} ({o['payment_status']})" for o in orders[:5]]
-                reply = "Here are your recent orders:\n" + "\n".join(lines)
-        return {"reply": reply, "products": products, "related": related, "handled": True}
+            return out("Please sign in to view your orders.")
+        orders = result.get("orders") or []
+        if not orders:
+            return out("You have no orders yet.")
+        lines = [f"• {o['code']} — {_money(o['total'])} ({o['payment_status']})" for o in orders[:5]]
+        return out("Here are your recent orders:\n" + "\n".join(lines))
 
     # --- Named campaign/offer ---
     if kind == "offer":
@@ -282,112 +333,116 @@ def resolve_intent_with_tools(intent, user=None, product_ids=None, domain=None):
         products = result.get("products") or []
         offers = result.get("offers_matched") or []
         if products:
-            names = ", ".join(o["name"] for o in offers[:2]) or "the selected sale"
-            reply = f"Here are {len(products)} product(s) in {names}."
-        else:
-            reply = result.get("note") or "No products found for that sale right now."
-        return {"reply": reply, "products": products, "related": related, "handled": True}
+            names = ", ".join(o["name"] for o in offers[:2]) or "the active sale"
+            return out(f"Here {'is' if len(products) == 1 else 'are'} {len(products)} product{'s' if len(products) != 1 else ''} in {names}.", products)
+        active = run_tool("get_active_offers", {}, user=user).get("offers") or []
+        if not active:
+            return out("There are no active festival offers right now. Check back soon!")
+        names = ", ".join(o["name"] for o in active[:4])
+        if intent.offer_query and intent.offer_query != "__all_active__":
+            return out(f"I couldn't find an active offer called “{intent.offer_query}”. Active offers right now: {names}.")
+        return out(f"Active offers are running ({names}), but none have in-stock products matching that budget.")
 
     # --- Chip follow-ups that need product_ids ---
-    if kind in ("similar", "cheaper", "accessories", "compare"):
+    if kind in FOLLOW_UP_KINDS:
         if not pids:
-            # No context — let LLM ask / search
-            return {"handled": False, "products": [], "related": [], "reply": None}
-        if kind == "compare":
-            result = run_tool("compare_products", {"product_ids": pids}, user=user)
-            products = result.get("products") or []
-            reply = "Here's a quick comparison of those products." if products else "I couldn't compare those products."
-        else:
-            result = run_tool("recommend_related", {
-                "product_ids": pids,
-                "mode": kind,
-                "domain": domain or intent.domain or intent.theme,
-                "theme": intent.theme,
-                "limit": 6,
-            }, user=user)
-            products = result.get("products") or []
-            labels = {
-                "similar": "similar products",
-                "cheaper": "cheaper alternatives",
-                "accessories": "matching accessories",
-            }
-            reply = (
-                f"Here are {labels.get(kind, 'recommendations')}."
-                if products
-                else "No matching recommendations found for those products right now. Try a different category."
+            return out(
+                "Show me some products first, then I can compare them or find similar and cheaper ones.",
+                chips=["Show me products under ₹500", "Show healthy products", "Show beauty products"],
             )
-        return {"reply": reply, "products": products, "related": related, "handled": True}
+        if kind == "compare":
+            products = run_tool("compare_products", {"product_ids": pids}, user=user).get("products") or []
+            return out("Here's a quick comparison of those products." if products else "I couldn't compare those products.", products)
+        result = run_tool("recommend_related", {
+            "product_ids": pids, "mode": kind,
+            "domain": domain or intent.domain or intent.theme,
+            "theme": intent.theme, "limit": 6,
+        }, user=user)
+        products = result.get("products") or []
+        labels = {"similar": "similar products", "cheaper": "cheaper alternatives", "accessories": "matching items"}
+        if products:
+            return out(f"Here are {labels.get(kind, 'recommendations')}.", products)
+        empty = {
+            "cheaper": "Good news — what you're looking at is already among the lowest-priced options in its category.",
+            "similar": "I couldn't find other similar products in stock right now.",
+            "accessories": "I couldn't find matching items for those products right now.",
+        }
+        return out(empty.get(kind, "No matching recommendations right now."))
 
     if kind == "add_to_cart":
         idx = intent.product_index
         if idx and pids:
             try:
                 pid = pids[-1] if idx == -1 else pids[idx - 1]
-                detail = run_tool("get_product_details", {"product_id": pid}, user=user)
-                p = detail.get("product")
+                p = run_tool("get_product_details", {"product_id": pid}, user=user).get("product")
                 if p:
-                    return {
-                        "reply": f'Use the + button on "{p["name"]}" to add it to your cart.',
-                        "products": [p],
-                        "related": [],
-                        "handled": True,
-                        "add_product_id": pid,
-                    }
+                    return out(f'Use the + button on "{p["name"]}" to add it to your cart.', [p], add_product_id=pid)
             except (IndexError, TypeError, KeyError):
                 pass
-        return {
-            "reply": "Tap the + on a product card to add it, or tell me which one (e.g. “add the second one”).",
-            "products": [],
-            "related": [],
-            "handled": True,
-        }
+        return out("Tap the + on a product card to add it, or tell me which one (e.g. “add the second one”).")
 
-    # --- Structured search ONLY when theme and/or price is clear ---
-    if kind == "search" and (intent.theme or intent.max_price is not None or intent.min_price is not None):
-        result = run_tool("search_products", {
-            "query": intent.query or "",
-            "theme": intent.theme,
-            "max_price": intent.max_price,
-            "min_price": intent.min_price,
-            "limit": 8,
-        }, user=user)
-        products = result.get("products") or []
+    # --- Search: product words, categories, concepts, budgets, sorting ---
+    if kind == "search":
+        themes = list(intent.themes or ([intent.theme] if intent.theme else []))
+        exclude = pids if intent.action == "show_more" else None
+        res = smart_search(
+            terms=intent.terms, themes=themes,
+            min_price=intent.min_price, max_price=intent.max_price,
+            sort=intent.sort, limit=8, exclude_ids=exclude,
+        )
+        products = res["products"]
+        if res.get("terms"):
+            intent.terms = res["terms"]  # typo-corrected words, used in wording + context
+
         if products:
-            bits = []
-            if intent.theme:
-                bits.append(intent.theme)
-            if intent.max_price is not None:
-                bits.append(f"under ₹{intent.max_price:,.0f}")
-            label = " ".join(bits) or "matching"
-            reply = f"Here are {len(products)} {label} product(s)."
-            rel = run_tool("recommend_related", {
-                "product_ids": [p["id"] for p in products[:4]],
-                "mode": "similar",
-                "domain": intent.domain or intent.theme,
-                "theme": intent.theme,
-                "limit": 4,
-            }, user=user)
-            related = [
-                r for r in (rel.get("products") or [])
-                if r.get("id") not in {p["id"] for p in products}
-            ][:4]
-            return {"reply": reply, "products": products, "related": related, "handled": True}
-        # Theme/budget search empty → still handled with honest message for known themes
-        if intent.theme:
-            return {
-                "reply": f"I couldn't find {intent.theme} products"
-                + (f" under ₹{intent.max_price:,.0f}" if intent.max_price else "")
-                + " right now. Try another category or budget.",
-                "products": [],
-                "related": [],
-                "handled": True,
-            }
-        # Vague search with only weak query → fall through to LLM
-        return {"handled": False, "products": [], "related": [], "reply": None}
+            reply = f"Here {'is' if len(products) == 1 else 'are'} {len(products)} {_label(intent, len(products))}."
+            if res["strategy"] != "browse" and not intent.concept and len(themes) <= 1:
+                rel = run_tool("recommend_related", {
+                    "product_ids": [p["id"] for p in products[:4]],
+                    "mode": "similar", "domain": intent.domain or intent.theme,
+                    "theme": intent.theme, "limit": 4,
+                }, user=user)
+                shown = {p["id"] for p in products}
+                related = [r for r in (rel.get("products") or []) if r.get("id") not in shown][:4]
+            return out(reply, products, related)
 
-    # Everything else (including "healthy products", gifts, vague asks) → LLM
+        # Nothing matched. If the budget is the blocker, show the closest options above it.
+        if intent.max_price is not None:
+            near = smart_search(terms=intent.terms, themes=themes, min_price=intent.max_price, sort="price_asc", limit=4)["products"]
+            if near:
+                return out(
+                    f"I couldn't find any {_label(intent, 2, with_price=False)}{_price_phrase(intent)}. "
+                    f"The closest options start at {_money(near[0]['sale_price'])}:",
+                    near,
+                )
+        cats = available_categories()
+        return out(
+            _not_found(intent, cats),
+            categories=cats,
+            needs_llm=bool(intent.terms and not intent.concept),
+        )
+
+    # Everything else (policies, how-to, open-ended chat) → LLM
     return {"handled": False, "products": [], "related": [], "reply": None}
 
+
+def _pack(intent, resolved, ctx) -> dict[str, Any]:
+    """Turn a deterministic resolution into the API result shape."""
+    products = resolved.get("products") or []
+    new_ctx = build_context_update(intent, products)
+    if products and intent.kind in FOLLOW_UP_KINDS:
+        # follow-ups keep the subject of the products being refined
+        new_ctx["theme"] = new_ctx["theme"] or ctx.get("theme")
+        new_ctx["domain"] = new_ctx["domain"] or ctx.get("domain")
+    suggestions = resolved.get("chips") or contextual_suggestions(intent, products, resolved.get("categories"))
+    return {
+        "reply": resolved.get("reply") or "",
+        "products": products[:8],
+        "related": (resolved.get("related") or [])[:4],
+        "suggestions": suggestions,
+        "context": new_ctx,
+        "tool_trace": [],
+    }
 
 
 def run_assistant(
@@ -397,40 +452,42 @@ def run_assistant(
     conversation_context: dict | None = None,
     max_tool_rounds: int = 4,
 ) -> dict[str, Any]:
-    """
-    Run the chat with tool calling + deterministic intent resolution.
-    """
+    """Deterministic intent resolution first; LLM tool-calling only when it adds value."""
     ctx = dict(conversation_context or {})
     last_user = next((m["content"] for m in reversed(messages) if m.get("role") == "user"), "")
     intent = parse_intent(last_user, context=ctx)
-
-    # Prefer ids from context if UI didn't send them
     pids = list(product_ids or ctx.get("product_ids") or [])
 
-    # Deterministic path for clear shopping intents
     resolved = resolve_intent_with_tools(intent, user=user, product_ids=pids, domain=ctx.get("domain"))
-    if resolved.get("handled"):
-        products = resolved.get("products") or []
-        related = resolved.get("related") or []
-        new_ctx = build_context_update(intent, products)
-        # Preserve domain across follow-ups
-        if not new_ctx.get("domain") and ctx.get("domain"):
-            new_ctx["domain"] = ctx["domain"]
-        if not new_ctx.get("theme") and ctx.get("theme"):
-            new_ctx["theme"] = ctx["theme"]
+    deterministic = _pack(intent, resolved, ctx) if resolved.get("handled") else None
+    if deterministic and not resolved.get("needs_llm"):
+        return deterministic
+
+    # From here: either an open-ended message, or a search with no catalog match where the
+    # LLM may understand the intent better ("something for a wedding"). Failures never
+    # surface as raw errors — we fall back to the deterministic answer.
+    def fallback_reply():
+        if deterministic:
+            return deterministic
+        cats = available_categories()
         return {
-            "reply": resolved.get("reply") or "",
-            "products": products[:8],
-            "related": related[:4],
-            "suggestions": contextual_suggestions(intent, products),
-            "context": new_ctx,
+            "reply": (
+                "I couldn't process that right now. You can ask me about products, offers, "
+                "your cart or orders — for example “show fitness products under ₹1,000”."
+            ),
+            "products": [],
+            "related": [],
+            "suggestions": contextual_suggestions(intent, [], cats),
+            "context": build_context_update(intent, []),
             "tool_trace": [],
         }
 
-    client = _client()
+    try:
+        client = _client()
+    except Exception:  # noqa: BLE001 — no key / package missing
+        return fallback_reply()
     model = _model_name()
 
-    # Expand chip intents on the latest user message
     if messages and messages[-1].get("role") == "user":
         expanded = expand_suggestion_intent(messages[-1].get("content") or "", pids)
         if expanded:
@@ -438,26 +495,16 @@ def run_assistant(
             messages[-1] = {**messages[-1], "content": expanded}
 
     ctx_line = ""
-    if ctx:
+    if ctx.get("had_results"):
         ctx_line = (
             f"\nACTIVE CONTEXT: theme={ctx.get('theme')}, domain={ctx.get('domain')}, "
-            f"max_price={ctx.get('max_price')}, offer={ctx.get('offer_query')}. "
-            "Follow-ups must stay in this context."
+            f"max_price={ctx.get('max_price')}, offer={ctx.get('offer_query')}."
         )
-
-    system = (
-        SYSTEM_PROMPT
-        + "\n\n"
-        + _auth_status_line(user)
-        + "\n"
-        + _product_ids_line(pids)
-        + ctx_line
-    )
+    system = SYSTEM_PROMPT + "\n\n" + _auth_status_line(user) + "\n" + _product_ids_line(pids) + ctx_line
 
     api_messages: list[dict[str, Any]] = [{"role": "system", "content": system}]
     for m in messages:
-        role = m.get("role")
-        content = m.get("content") or ""
+        role, content = m.get("role"), m.get("content") or ""
         if role in ("user", "assistant") and content:
             api_messages.append({"role": role, "content": content})
 
@@ -472,67 +519,40 @@ def run_assistant(
                 tools=TOOL_SCHEMAS,
                 tool_choice="auto",
                 temperature=0.3,
-                max_tokens=900,
+                max_tokens=1200,
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             logger.exception("LLM request failed")
-            return {
-                "reply": (
-                    "I'm having trouble reaching the AI service right now. "
-                    "Please try again in a moment, or browse the shop directly."
-                ),
-                "products": [],
-                "suggestions": ["Browse shop", "Show festival offers"],
-                "error": str(exc),
-                "tool_trace": tool_trace,
-            }
+            return fallback_reply()
 
-        choice = response.choices[0]
-        msg = choice.message
-
+        msg = response.choices[0].message
         if msg.tool_calls:
-            api_messages.append(
-                {
-                    "role": "assistant",
-                    "content": msg.content or "",
-                    "tool_calls": [
-                        {
-                            "id": tc.id,
-                            "type": "function",
-                            "function": {
-                                "name": tc.function.name,
-                                "arguments": tc.function.arguments or "{}",
-                            },
-                        }
-                        for tc in msg.tool_calls
-                    ],
-                }
-            )
+            api_messages.append({
+                "role": "assistant",
+                "content": msg.content or "",
+                "tool_calls": [
+                    {"id": tc.id, "type": "function",
+                     "function": {"name": tc.function.name, "arguments": tc.function.arguments or "{}"}}
+                    for tc in msg.tool_calls
+                ],
+            })
             for tc in msg.tool_calls:
                 name = tc.function.name
                 try:
                     args = json.loads(tc.function.arguments or "{}")
                 except json.JSONDecodeError:
                     args = {}
-                # Inject product_ids for recommendation tools when the model forgets them
-                if name in ("recommend_related", "compare_products"):
-                    if not args.get("product_ids") and product_ids:
-                        args["product_ids"] = list(product_ids)
+                if name in ("recommend_related", "compare_products") and not args.get("product_ids") and pids:
+                    args["product_ids"] = list(pids)
                 result = run_tool(name, args, user=user)
                 tool_trace.append({"tool": name, "args": args, "result": result})
-                collected_products.extend(
-                    _extract_products_from_tool_results([{"result": result}])
-                )
-                api_messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tc.id,
-                        "content": json.dumps(result, default=str)[:12000],
-                    }
-                )
+                collected_products.extend(_extract_products_from_tool_results([{"result": result}]))
+                api_messages.append({
+                    "role": "tool", "tool_call_id": tc.id,
+                    "content": json.dumps(result, default=str)[:12000],
+                })
             continue
 
-        reply = _strip_noisy_markdown((msg.content or "").strip()) or FAQ_FALLBACK
         seen, products = set(), []
         for p in collected_products:
             pid = p.get("id")
@@ -541,159 +561,42 @@ def run_assistant(
             seen.add(pid)
             products.append(p)
 
-        last_user = next(
-            (m["content"] for m in reversed(messages) if m.get("role") == "user"), ""
-        )
+        # The LLM was only consulted to rescue an empty search: accept it only if it found real
+        # products; otherwise keep the honest deterministic "not found" answer.
+        if deterministic and not products:
+            return deterministic
+
+        reply = _strip_noisy_markdown((msg.content or "").strip()) or FAQ_FALLBACK
         new_ctx = build_context_update(intent, products)
-        if not new_ctx.get("domain") and ctx.get("domain"):
-            new_ctx["domain"] = ctx["domain"]
-        # related products for You May Also Like
-        related = []
-        if products and intent.kind in ("search", "general", "offer"):
-            rel = run_tool("recommend_related", {
-                "product_ids": [p["id"] for p in products[:4]],
-                "mode": "accessories",
-                "domain": new_ctx.get("domain") or intent.domain,
-                "limit": 4,
-            }, user=user)
-            related = [r for r in (rel.get("products") or []) if r.get("id") not in {p["id"] for p in products}][:4]
         return {
             "reply": reply,
             "products": products[:8],
-            "related": related,
+            "related": [],
             "suggestions": contextual_suggestions(intent, products),
             "context": new_ctx,
             "tool_trace": tool_trace if settings.DEBUG else [],
         }
 
-    return {
-        "reply": FAQ_FALLBACK,
-        "products": collected_products[:8],
-        "suggestions": _suggest_chips("", collected_products),
-        "tool_trace": tool_trace if settings.DEBUG else [],
-    }
+    return fallback_reply()
 
 
 def simple_keyword_fallback(
     text: str,
     user=None,
     product_ids: list[int] | None = None,
+    conversation_context: dict | None = None,
 ) -> dict[str, Any]:
-    """Keyword + live DB fallback when LLM is not configured."""
-    text = (text or "").strip()
-    lower = text.lower()
-
-    # Chip intents without LLM
-    expanded = expand_suggestion_intent(text, product_ids)
-    if expanded:
-        intent = None
-        for key, val in _CHIP_INTENTS.items():
-            if key in lower:
-                intent = val
-                break
-        if intent == "compare" and product_ids:
-            result = run_tool("compare_products", {"product_ids": product_ids}, user=user)
-            products = result.get("products") or []
-            return {
-                "reply": "Here’s a side-by-side look at those products:" if products else "I couldn’t compare those products.",
-                "products": products,
-                "suggestions": ["Cheaper alternatives", "Matching accessories"],
-            }
-        if intent in ("cheaper", "similar", "accessories") and product_ids:
-            mode = intent if intent != "accessories" else "accessories"
-            result = run_tool(
-                "recommend_related",
-                {"product_ids": product_ids, "mode": mode, "limit": 6},
-                user=user,
-            )
-            products = result.get("products") or []
-            labels = {
-                "cheaper": "Here are cheaper alternatives from the catalog:",
-                "similar": "Here are similar products:",
-                "accessories": "Here are matching accessories / complementary items:",
-            }
-            return {
-                "reply": labels.get(mode, "Here are some recommendations:") if products else "No matching products found right now.",
-                "products": products,
-                "suggestions": ["Compare these options", "Show similar products", "Cheaper alternatives"],
-            }
-
-    price_match = re.search(r"(?:under|below|less than|<)\s*₹?\s*([\d,]+)", lower)
-    max_price = float(price_match.group(1).replace(",", "")) if price_match else None
-
-    if any(w in lower for w in ("cart", "my bag", "my basket")):
-        result = run_tool("get_cart", {}, user=user)
-        if result.get("error"):
-            return {
-                "reply": "Please sign in to view your cart.",
-                "products": [],
-                "suggestions": ["Sign in"],
-            }
-        items = result.get("items") or []
-        if not items:
-            return {
-                "reply": "Your cart is empty. Want product recommendations?",
-                "products": [],
-                "suggestions": ["Recommend something for me", "Show festival offers"],
-            }
-        return {
-            "reply": f"You have {len(items)} item(s) in your cart (total ₹{result.get('cart_total', 0):,.0f}).",
-            "products": items,
-            "suggestions": ["Matching accessories", "Show festival offers"],
-        }
-
-    if any(w in lower for w in ("wishlist", "saved items")):
-        result = run_tool("get_wishlist", {}, user=user)
-        if result.get("error"):
-            return {"reply": "Please sign in to view your wishlist.", "products": [], "suggestions": ["Sign in"]}
-        items = result.get("items") or []
-        return {
-            "reply": f"You have {len(items)} item(s) in your wishlist." if items else "Your wishlist is empty.",
-            "products": items,
-            "suggestions": ["Show festival offers", "Recommend something for me"],
-        }
-
-    shopping_hints = any(
-        w in lower
-        for w in (
-            "find", "show", "search", "laptop", "phone", "shirt", "shoe", "buy",
-            "recommend", "suggest", "looking for", "need a", "want a", "under", "offer",
-        )
-    )
-    if shopping_hints:
-        q = re.sub(
-            r"\b(find|show|me|a|an|the|under|below|less than|₹|rs\.?|rupees?|please)\b",
-            " ",
-            lower,
-            flags=re.I,
-        )
-        q = re.sub(r"[\d,]+", " ", q).strip()
-        q = re.sub(r"\s+", " ", q)
-        result = run_tool(
-            "search_products",
-            {"query": q or text, "max_price": max_price, "limit": 6},
-            user=user,
-        )
-        products = result.get("products") or []
-        if products:
-            return {
-                "reply": "Here are real products matching your request:",
-                "products": products,
-                "suggestions": ["Compare these options", "Show similar products", "Cheaper alternatives"],
-            }
-        return {
-            "reply": "I couldn’t find matching products right now. Try different keywords or browse the shop.",
-            "products": [],
-            "suggestions": ["Show festival offers", "Recommend something for me"],
-        }
-
+    """No LLM configured: use the same deterministic engine, so behaviour is identical."""
+    ctx = dict(conversation_context or {})
+    intent = parse_intent(text, context=ctx)
+    pids = list(product_ids or ctx.get("product_ids") or [])
+    resolved = resolve_intent_with_tools(intent, user=user, product_ids=pids, domain=ctx.get("domain"))
+    if resolved.get("handled"):
+        return _pack(intent, resolved, ctx)
     return {
         "reply": FAQ_FALLBACK,
         "products": [],
-        "suggestions": [
-            "Find a programming laptop under ₹60,000",
-            "Show festival offers",
-            "What's in my cart?",
-            "Recommend something for me",
-        ],
+        "related": [],
+        "suggestions": contextual_suggestions(intent, [], available_categories()),
+        "context": build_context_update(intent, []),
     }

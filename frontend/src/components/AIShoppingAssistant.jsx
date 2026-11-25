@@ -8,6 +8,7 @@ import {
   clearAssistantStorage,
   conversationStorageKey,
 } from "../services/assistant.js";
+import { useSpeechRecognition } from "../utils/useSpeechRecognition.js";
 import "../styles/chatbot.css";
 
 const GREETING =
@@ -59,6 +60,12 @@ const CloseIcon = ({ size = 20 }) => (
 );
 const SendIcon = () => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7z" /><path d="M22 2 11 13" /></svg>
+);
+const MicIcon = ({ active }) => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill={active ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="9" y="2" width="6" height="12" rx="3" />
+    <path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8" fill="none" />
+  </svg>
 );
 const RefreshIcon = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16" /><path d="M3 21v-5h5" /></svg>
@@ -221,6 +228,12 @@ export default function AIShoppingAssistant() {
   const prevUserIdRef = useRef(userId);
   const typingRef = useRef(false);
 
+  // Voice → text goes into the input box only. The user reviews it and presses Send.
+  const voice = useSpeechRecognition({
+    lang: "en-IN",
+    onText: (text) => setInput(text.slice(0, 1000)),
+  });
+
   const hidden =
     pathname.startsWith("/seller") ||
     pathname.startsWith("/admin") ||
@@ -277,12 +290,14 @@ export default function AIShoppingAssistant() {
   }, [open, expanded]);
 
   const toggle = () => {
+    voice.stop();
     setOpen((v) => !v);
     setHint(false);
     sessionStorage.setItem("fq_hint_seen", "1");
   };
 
   const restart = () => {
+    voice.stop();
     setTyping(false);
     typingRef.current = false;
     setConversationId("");
@@ -303,6 +318,7 @@ export default function AIShoppingAssistant() {
       const clean = text.trim().slice(0, 1000);
       if (!clean || typingRef.current) return;
 
+      voice.stop();
       typingRef.current = true;
       setMessages((list) => [...list, msg("user", { text: clean })]);
       setInput("");
@@ -350,7 +366,7 @@ export default function AIShoppingAssistant() {
         setTyping(false);
       }
     },
-    [conversationId, contextProductIds, isAuthenticated, storageKey],
+    [conversationId, contextProductIds, isAuthenticated, storageKey, voice],
   );
 
   const pickChip = (label) => {
@@ -436,22 +452,45 @@ export default function AIShoppingAssistant() {
             )}
           </div>
 
+          {(voice.listening || voice.error) && (
+            <div className={`fq-voice-status${voice.error ? " is-error" : ""}`} role="status" aria-live="polite">
+              {voice.error
+                ? voice.error
+                : "Listening… speak now. Your words appear below — press Send when ready."}
+            </div>
+          )}
           <form className="fq-form" onSubmit={(e) => { e.preventDefault(); ask(input); }}>
             <input
               ref={inputRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about products, cart, offers…"
+              onChange={(e) => { if (voice.listening) voice.stop(); setInput(e.target.value); }}
+              placeholder={voice.listening ? "Listening…" : "Ask about products, cart, offers…"}
               maxLength={1000}
               aria-label="Message SmartCart AI"
               autoComplete="off"
             />
+            {voice.supported && (
+              <button
+                type="button"
+                className={`fq-mic${voice.listening ? " is-listening" : ""}`}
+                onClick={() => {
+                  if (voice.listening) { voice.stop(); inputRef.current?.focus(); }
+                  else voice.start(input);
+                }}
+                aria-label={voice.listening ? "Stop voice input" : "Speak your search"}
+                aria-pressed={voice.listening}
+                title={voice.listening ? "Stop" : "Speak"}
+              >
+                <MicIcon active={voice.listening} />
+              </button>
+            )}
             <button type="submit" className="fq-send" disabled={!input.trim() || typing} aria-label="Send">
               <SendIcon />
             </button>
           </form>
           <p className="fq-note">
             Live catalog · {isAuthenticated ? "Cart & orders available" : "Sign in for cart help"}
+            {voice.supported ? " · 🎤 Voice search" : ""}
           </p>
         </section>
       )}

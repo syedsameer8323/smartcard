@@ -109,7 +109,9 @@ class ChatView(APIView):
                     conversation_context=conversation_context,
                 )
             else:
-                result = simple_keyword_fallback(message, user=user, product_ids=product_ids)
+                result = simple_keyword_fallback(
+                    message, user=user, product_ids=product_ids, conversation_context=conversation_context,
+                )
         except Exception as exc:  # noqa: BLE001
             logger.exception("Assistant failed")
             result = {

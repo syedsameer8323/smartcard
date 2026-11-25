@@ -4,6 +4,7 @@ Never return fabricated products or prices — everything comes from models + pr
 """
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 from typing import Any
 
@@ -41,6 +42,9 @@ _DOMAIN_KEYWORDS = {
         "kitchen", "home decor", "bedsheet", "cushion", "lamp", "flask",
         "water bottle", "coffee mug",
     ],
+    "grocery": ["grocery", "almond", "rice", "tea", "coffee", "beans"],
+    "books": ["book", "novel"],
+    "toys": ["toy", "teddy", "plush"],
 }
 
 _THEME_KEYWORDS = {
@@ -50,9 +54,11 @@ _THEME_KEYWORDS = {
     "fashion": _DOMAIN_KEYWORDS["fashion"] + ["shoe", "shoes", "belt", "handbag"],
     "footwear": ["shoe", "shoes", "sneaker", "sneakers", "sandal", "sandals", "slipper", "boot", "footwear"],
     "home": _DOMAIN_KEYWORDS["home"] + ["mug", "bottle", "decor"],
-    "accessories": ["handbag", "belt", "wallet", "cap", "hat", "sunglasses", "accessory", "accessories"],
-    "grocery": ["rice", "grocery", "food", "snack", "spice", "atta", "dal", "oil", "flour"],
+    "accessories": ["handbag", "belt", "wallet", "cap", "hat", "sunglasses", "accessory", "accessories", "wristwatch"],
+    "grocery": ["rice", "grocery", "groceries", "food", "snack", "spice", "atta", "dal", "oil", "flour",
+                "almond", "tea", "coffee", "beans", "nuts", "basmati"],
     "books": ["book", "novel", "textbook", "magazine"],
+    "toys": ["toy", "toys", "teddy", "plush", "puzzle", "craft kit", "racing car"],
 }
 
 # Category name hints (slug/name contains) — strongest signal
@@ -65,6 +71,7 @@ _THEME_CATEGORIES = {
     "home": ["home", "living", "kitchen", "decor"],
     "grocery": ["grocery", "food", "staples"],
     "books": ["book"],
+    "toys": ["toy"],
     "accessories": ["accessor"],
 }
 
@@ -147,29 +154,52 @@ def _theme_q(theme: str) -> Q:
     return q
 
 
-def search_products(query="", category="", max_price=None, min_price=None, in_stock_only=True, limit=8, exclude_ids=None, theme=None):
+_STOP_TOKENS = {"the", "and", "for", "with", "some", "any", "show", "find", "products", "product", "items", "item"}
+
+
+def _stem(tok: str) -> str:
+    tok = tok.lower().strip()
+    if len(tok) > 3 and tok.endswith("ies"):
+        return tok[:-3] + "y"
+    if len(tok) > 3 and tok.endswith("s") and not tok.endswith("ss"):
+        return tok[:-1]
+    return tok
+
+
+def _query_tokens(query: str) -> list[str]:
+    raw = [t for t in re.split(r"[^a-zA-Z0-9]+", (query or "").lower()) if len(t) > 2 and t not in _STOP_TOKENS]
+    return [_stem(t) for t in raw]
+
+
+def _sort_pool(pool, sort):
+    if sort == "price_asc":
+        return sorted(pool, key=lambda d: d["sale_price"])
+    if sort == "price_desc":
+        return sorted(pool, key=lambda d: -d["sale_price"])
+    if sort == "discount":
+        return sorted([d for d in pool if (d.get("discount_percent") or 0) > 0], key=lambda d: -(d["discount_percent"] or 0))
+    return pool
+
+
+def search_products(query="", category="", max_price=None, min_price=None, in_stock_only=True, limit=8, exclude_ids=None, theme=None, sort=None):
     rules = load_active_offers()
     qs = Product.objects.storefront().select_related("seller", "category")
     theme = (theme or "").lower().strip() or None
+    tokens = []
 
     if theme and theme in _THEME_KEYWORDS:
         tq = _theme_q(theme)
         # If Q is empty (no keywords), do not return the whole catalog
-        if tq:
-            qs = qs.filter(tq)
-        else:
-            qs = qs.none()
+        qs = qs.filter(tq) if tq else qs.none()
     elif (query or "").strip():
-        q = query.strip()
-        # Multi-token: match any significant token (healthy food → healthy OR food)
-        tokens = [t for t in q.replace(",", " ").split() if len(t) > 2]
-        if len(tokens) >= 2:
+        tokens = _query_tokens(query)
+        if tokens:
             tq = Q()
             for t in tokens:
                 tq |= Q(name__icontains=t) | Q(description__icontains=t) | Q(category__name__icontains=t)
             qs = qs.filter(tq)
         else:
-            qs = qs.filter(Q(name__icontains=q) | Q(description__icontains=q) | Q(category__name__icontains=q))
+            qs = qs.filter(Q(name__icontains=query.strip()) | Q(category__name__icontains=query.strip()))
     if category and not theme:
         slug = category.strip().lower().replace(" ", "-")
         qs = qs.filter(Q(category__slug=slug) | Q(category__name__icontains=category.strip()))
@@ -179,7 +209,7 @@ def search_products(query="", category="", max_price=None, min_price=None, in_st
     if exclude:
         qs = qs.exclude(id__in=exclude)
 
-    candidates = list(qs.order_by("-created_at")[:120])
+    candidates = list(qs.order_by("-created_at")[:200])
 
     # Precise theme scoring — drop false positives (e.g. "mat" in "Matte")
     if theme and theme in _THEME_KEYWORDS:
@@ -187,15 +217,128 @@ def search_products(query="", category="", max_price=None, min_price=None, in_st
         scored = [(p, s) for p, s in scored if s > 0]
         scored.sort(key=lambda x: (-x[1], -x[0].id))
         candidates = [p for p, s in scored]
+    elif tokens:
+        # Rank by how many query words hit; require ALL words if any product has them all,
+        # otherwise require the last word (the head noun: "wireless CHARGER").
+        def hits(p):
+            name = (p.name or "").lower()
+            cat = (p.category.name if p.category else "").lower()
+            desc = (p.description or "").lower()
+            matched, score = set(), 0
+            for t in tokens:
+                if t in name:
+                    matched.add(t); score += 3
+                elif t in cat:
+                    matched.add(t); score += 2
+                elif t in desc:
+                    matched.add(t); score += 1
+            return matched, score
+        ranked = [(p, *hits(p)) for p in candidates]
+        full = [r for r in ranked if len(r[1]) == len(set(tokens))]
+        if full:
+            ranked = full
+        else:
+            ranked = [r for r in ranked if tokens[-1] in r[1]]
+        ranked.sort(key=lambda r: (-r[2], -r[0].id))
+        candidates = [r[0] for r in ranked]
 
     pool = [_product_dict(p, rules) for p in candidates]
-    results = _price_filter(pool, min_price, max_price)[: max(1, min(int(limit or 8), 12))]
+    pool = _price_filter(pool, min_price, max_price)
+    pool = _sort_pool(pool, sort)
+    results = pool[: max(1, min(int(limit or 8), 12))]
     return {
         "count": len(results),
         "products": results,
-        "filters": {"query": query, "theme": theme, "min_price": min_price, "max_price": max_price},
+        "filters": {"query": query, "theme": theme, "min_price": min_price, "max_price": max_price, "sort": sort},
         "note": "Live catalog products with effective selling prices.",
     }
+
+
+# ---- Smart search: handles concepts, multiple themes, typos and honest fallbacks ----------
+
+_VOCAB_CACHE: dict[str, Any] = {"at": 0.0, "words": set()}
+
+
+def _catalog_vocab() -> set[str]:
+    """Words that appear in live product names/categories (cached for a minute)."""
+    import time
+    now = time.time()
+    if now - _VOCAB_CACHE["at"] < 60 and _VOCAB_CACHE["words"]:
+        return _VOCAB_CACHE["words"]
+    words: set[str] = set()
+    for name, cat in Product.objects.storefront().values_list("name", "category__name"):
+        for w in re.split(r"[^a-zA-Z]+", f"{name} {cat or ''}".lower()):
+            if len(w) > 3:
+                words.add(_stem(w))
+    _VOCAB_CACHE.update(at=now, words=words)
+    return words
+
+
+def correct_terms(terms):
+    """Fix speech/typing slips ("lipstic", "allmonds") against the live catalog vocabulary."""
+    import difflib
+    vocab = _catalog_vocab()
+    out = []
+    for t in terms:
+        st = _stem(t)
+        if st in vocab or len(st) < 5:
+            out.append(t)
+            continue
+        close = difflib.get_close_matches(st, vocab, n=1, cutoff=0.82)
+        out.append(close[0] if close else t)
+    return out
+
+
+def available_categories(limit=6):
+    """Names of categories that currently have in-stock products (for honest 'not found' replies)."""
+    rows = (
+        Product.objects.storefront().filter(stock__gt=0, category__isnull=False)
+        .values_list("category__name", flat=True)
+    )
+    counts: dict[str, int] = {}
+    for n in rows:
+        counts[n] = counts.get(n, 0) + 1
+    return [n for n, _ in sorted(counts.items(), key=lambda kv: -kv[1])][:limit]
+
+
+def smart_search(terms=None, themes=None, min_price=None, max_price=None, sort=None, limit=8, exclude_ids=None):
+    """
+    1. Specific product words (typo-corrected) → ranked name/category/description match.
+    2. Otherwise category themes (several themes are interleaved for variety).
+    3. Otherwise, if there was no subject at all, browse the catalog (price/sort filters apply).
+    Returns {"products": [...], "strategy": str, "terms": [...]}; empty list = honest "no match".
+    """
+    terms = list(terms or [])
+    themes = [t for t in (themes or []) if t]
+    lim = max(1, min(int(limit or 8), 12))
+    common = dict(min_price=min_price, max_price=max_price, sort=sort, exclude_ids=exclude_ids)
+
+    if terms:
+        fixed = correct_terms(terms)
+        res = search_products(query=" ".join(fixed), limit=lim, **common)
+        if res["products"]:
+            return {"products": res["products"], "strategy": "terms", "terms": fixed}
+        # If a term names a specific product type ("charger") that we don't stock, say so honestly
+        # instead of dumping the whole category. Vague words ("good quality") may still fall back.
+        from .intent import CATEGORY_THEMES
+        type_words = {_stem(k) for kws in CATEGORY_THEMES.values() for k in kws if " " not in k}
+        names_product_type = any(_stem(t) in type_words for t in terms)
+        if not themes or names_product_type:
+            return {"products": [], "strategy": "terms", "terms": fixed}
+
+    if themes:
+        per_theme = [search_products(theme=t, limit=lim, **common)["products"] for t in themes]
+        merged, seen, i = [], set(), 0
+        while len(merged) < lim and any(i < len(p) for p in per_theme):
+            for plist in per_theme:
+                if i < len(plist) and plist[i]["id"] not in seen:
+                    seen.add(plist[i]["id"])
+                    merged.append(plist[i])
+            i += 1
+        return {"products": merged[:lim], "strategy": "themes", "terms": terms}
+
+    res = search_products(limit=lim, **common)
+    return {"products": res["products"], "strategy": "browse", "terms": []}
 
 
 def search_by_offer(offer_query="", max_price=None, min_price=None, limit=12):
@@ -284,7 +427,7 @@ def _seed_products(product_ids):
 
 def _infer_domain(seeds):
     best, best_score = None, 0
-    for d in _DOMAIN_KEYWORDS:
+    for d in ("fitness", "beauty", "electronics", "fashion", "home", "grocery", "books", "toys"):
         score = sum(_theme_score(p, d) for p in seeds)
         if score > best_score:
             best, best_score = d, score
@@ -335,7 +478,7 @@ def recommend_related(product_ids=None, limit=6, mode="similar", domain=None, th
     seed_cats = {p.category_id for p in seeds if p.category_id}
     seed_prices = [float(price_info(p, rules)["sale_price"]) for p in seeds]
     max_seed_price = min(seed_prices) if seed_prices else None
-    inferred = domain or (theme if theme in _DOMAIN_KEYWORDS else None) or _infer_domain(seeds)
+    inferred = _infer_domain(seeds) or domain or (theme if theme in _THEME_KEYWORDS else None)
 
     qs = Product.objects.storefront().filter(stock__gt=0).select_related("seller", "category")
     if exclude:
@@ -359,6 +502,13 @@ def recommend_related(product_ids=None, limit=6, mode="similar", domain=None, th
             if len(products) >= lim:
                 break
         products = _filter_by_domain(products, inferred, rules, lim)
+        if not products and seed_cats and max_seed_price is not None:
+            for p in Product.objects.storefront().filter(stock__gt=0, category_id__in=seed_cats).exclude(id__in=exclude).select_related("seller", "category").order_by("price")[:30]:
+                d = _product_dict(p, rules)
+                if d["sale_price"] < max_seed_price:
+                    products.append(d)
+                if len(products) >= lim:
+                    break
         return {"products": products, "count": len(products), "mode": "cheaper", "domain": inferred, "based_on_product_ids": product_ids, "note": "Cheaper alternatives in the same domain."}
 
     if mode == "accessories":
@@ -408,7 +558,7 @@ def run_tool(name: str, arguments: dict, user=None) -> dict[str, Any]:
     args = arguments or {}
     try:
         if name == "search_products":
-            return search_products(query=args.get("query", ""), category=args.get("category", ""), max_price=args.get("max_price"), min_price=args.get("min_price"), in_stock_only=args.get("in_stock_only", True), limit=int(args.get("limit") or 8), exclude_ids=args.get("exclude_ids"), theme=args.get("theme"))
+            return search_products(query=args.get("query", ""), category=args.get("category", ""), max_price=args.get("max_price"), min_price=args.get("min_price"), in_stock_only=args.get("in_stock_only", True), limit=int(args.get("limit") or 8), exclude_ids=args.get("exclude_ids"), theme=args.get("theme"), sort=args.get("sort"))
         if name == "search_by_offer":
             return search_by_offer(offer_query=args.get("offer_query", ""), max_price=args.get("max_price"), min_price=args.get("min_price"), limit=int(args.get("limit") or 12))
         if name == "get_product_details":
