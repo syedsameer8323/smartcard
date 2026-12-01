@@ -44,6 +44,7 @@ import Orders from "./pages/customer/Orders.jsx";
 import Profile from "./pages/customer/Profile.jsx";
 import Returns from "./pages/customer/Returns.jsx";
 import SellerReturns from "./pages/seller/Returns.jsx";
+import SellerEarnings from "./pages/seller/Earnings.jsx";
 import AdminReturns from "./pages/admin/Returns.jsx";
 import Overview from "./pages/seller/Overview.jsx";
 import SellerProducts from "./pages/seller/Products.jsx";
@@ -88,6 +89,7 @@ export default function App() {
           <Route path="/seller/orders" element={<SellerOrders />} />
           <Route path="/seller/deliveries" element={<SellerDeliveries />} />
           <Route path="/seller/returns" element={<SellerReturns />} />
+          <Route path="/seller/earnings" element={<SellerEarnings />} />
           <Route path="/seller/offers" element={<SellerOffers />} />
           <Route path="/seller/coupons" element={<SellerCoupons />} />
           <Route path="/seller/support" element={<SupportPage />} />

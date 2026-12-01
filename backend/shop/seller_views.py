@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.db import transaction
 from django.db.models import (
@@ -7,7 +7,6 @@ from django.db.models import (
     F,
     Sum,
 )
-from django.db.models.functions import TruncDate
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -43,6 +42,72 @@ def seller_items(user):
     ).select_related("order__user").prefetch_related("shipments")
 
 
+MAX_RANGE_DAYS = 366
+
+
+def parse_window(params, today):
+    """Analytics window from ?range=7|30|90|180|365 or ?date_from=&date_to= (max 366 days). None if neither is given."""
+    from django.utils.dateparse import parse_date
+
+    start = end = None
+    d1, d2 = parse_date(params.get("date_from") or ""), parse_date(params.get("date_to") or "")
+    if d1 or d2:
+        end = min(d2 or today, today)
+        start = d1 or end - timedelta(days=29)
+    elif (params.get("range") or "").isdigit():
+        days = min(max(int(params["range"]), 1), MAX_RANGE_DAYS)
+        end, start = today, today - timedelta(days=days - 1)
+    else:
+        return None
+    if start > end:
+        start, end = end, start
+    if (end - start).days + 1 > MAX_RANGE_DAYS:
+        start = end - timedelta(days=MAX_RANGE_DAYS - 1)
+    days = (end - start).days + 1
+    return {"start": start, "end": end, "days": days, "prev_end": start - timedelta(days=1), "prev_start": start - timedelta(days=days),
+            "granularity": "day" if days <= 31 else "week" if days <= 186 else "month"}
+
+
+def bucket_chart(per_day, window):
+    """Revenue per day for short ranges, per week or per month for long ones, so the chart stays readable."""
+    start, end, gran = window["start"], window["end"], window["granularity"]
+    if gran == "day":
+        return [{"date": str(start + timedelta(days=i)), "revenue": f"{per_day.get(start + timedelta(days=i), 0):.2f}"}
+                for i in range(window["days"])]
+    buckets = {}
+    day = start
+    while day <= end:
+        key = day - timedelta(days=day.weekday()) if gran == "week" else day.replace(day=1)
+        key = max(key, start)
+        buckets[key] = buckets.get(key, 0) + (per_day.get(day) or 0)
+        day += timedelta(days=1)
+    return [{"date": str(k), "revenue": f"{v:.2f}"} for k, v in sorted(buckets.items())]
+
+
+def day_start(day):
+    """Midnight at the start of `day` in the project's time zone (Asia/Kolkata), as an aware datetime."""
+    return timezone.make_aware(datetime.combine(day, time.min))
+
+
+def within_days(qs, first, last):
+    """Order items created on any day from `first` to `last` inclusive.
+
+    Plain datetime comparisons on purpose: the __date lookup and TruncDate make the database convert
+    time zones, which MySQL cannot do unless its time-zone tables are loaded (every day then comes
+    back empty). Days are grouped in Python instead (see revenue_by_day).
+    """
+    return qs.filter(order__created_at__gte=day_start(first), order__created_at__lt=day_start(last + timedelta(days=1)))
+
+
+def revenue_by_day(qs):
+    """{local date: revenue} for the given order items, grouped in Python so it works on every database."""
+    totals = {}
+    for created, price, quantity in qs.values_list("order__created_at", "price", "quantity").iterator():
+        day = timezone.localtime(created).date()
+        totals[day] = totals.get(day, 0) + price * quantity
+    return totals
+
+
 class SellerStatsView(APIView):
     permission_classes = [IsSeller]
 
@@ -53,30 +118,31 @@ class SellerStatsView(APIView):
         live = seller_items(user).exclude(status="cancelled")
 
         today = timezone.localdate()
-        start = today - timedelta(days=6)
+        window = parse_window(request.query_params, today)
+        start = window["start"] if window else today - timedelta(days=6)
 
-        per_day = {
-            row["d"]: row["t"]
-            for row in (
-                live.filter(order__created_at__date__gte=start)
-                .annotate(d=TruncDate("order__created_at"))
-                .values("d")
-                .annotate(t=Sum(LINE))
-            )
-        }
+        # Aggregates that don't need the order/customer rows use a plain query (no joins, no prefetching).
+        plain = OrderItem.objects.filter(seller=user).exclude(status="cancelled")
+        chart_end = window["end"] if window else today
+        per_day = revenue_by_day(within_days(plain, start, chart_end))
 
-        chart = [
-            {
-                "date": str(start + timedelta(days=i)),
-                "revenue": (
-                    f"{per_day.get(start + timedelta(days=i), 0):.2f}"
-                ),
-            }
-            for i in range(7)
-        ]
+        if window:
+            chart = bucket_chart(per_day, window)
+            period_items = within_days(plain, window["start"], window["end"])
+        else:
+            chart = [
+                {
+                    "date": str(start + timedelta(days=i)),
+                    "revenue": (
+                        f"{per_day.get(start + timedelta(days=i), 0):.2f}"
+                    ),
+                }
+                for i in range(7)
+            ]
+            period_items = plain
 
         top = (
-            live.values("name")
+            period_items.values("name")
             .annotate(
                 units=Sum("quantity"),
                 revenue=Sum(LINE),
@@ -84,7 +150,20 @@ class SellerStatsView(APIView):
             .order_by("-revenue")[:5]
         )
 
+        period = None
+        if window:
+            revenue = period_items.aggregate(t=Sum(LINE))["t"] or 0
+            prev_revenue = within_days(plain, window["prev_start"], window["prev_end"]).aggregate(t=Sum(LINE))["t"] or 0
+            orders = period_items.values("order").distinct().count()
+            period = {
+                "days": window["days"], "from": str(window["start"]), "to": str(window["end"]), "granularity": window["granularity"],
+                "revenue": f"{revenue:.2f}", "orders": orders, "units": period_items.aggregate(t=Sum("quantity"))["t"] or 0,
+                "avg_order_value": f"{(revenue / orders if orders else 0):.2f}", "prev_revenue": f"{prev_revenue:.2f}",
+                "change_pct": round((float(revenue) - float(prev_revenue)) / float(prev_revenue) * 100, 1) if prev_revenue else None,
+            }
+
         return Response({
+            "period": period,
             "revenue": (
                 f"{live.aggregate(t=Sum(LINE))['t'] or 0:.2f}"
             ),

@@ -168,6 +168,7 @@ REST_FRAMEWORK = {
         "delivery_ping": "30/min",
         "pincode_check": "120/min",
         "password_change": "10/hour",
+        "bulk_import": "30/hour",
     },
 }
 

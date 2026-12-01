@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import catalog_views, finance_views, marketing_views, order_views, return_views, review_views, staff_views, support_views, views
+from . import catalog_views, finance_views, marketing_views, order_views, return_views, review_views, seller_finance_views, staff_views, support_views, views
 
 urlpatterns = [
     # dashboard, users, sellers, audit log
@@ -17,6 +17,10 @@ urlpatterns = [
     path("admin/products/<int:pk>/", catalog_views.AdminProductDeleteView.as_view()),
     path("admin/categories/", catalog_views.AdminCategoryListCreateView.as_view()),
     path("admin/categories/<int:pk>/", catalog_views.AdminCategoryDetailView.as_view()),
+    path("seller/earnings/", seller_finance_views.SellerEarningsView.as_view()),
+    path("seller/earnings/items/", seller_finance_views.SellerEarningsItemsView.as_view()),
+    path("seller/earnings/export/", seller_finance_views.SellerEarningsExportView.as_view()),
+    path("seller/payouts/", seller_finance_views.SellerPayoutListView.as_view()),
     path("admin/returns/", return_views.AdminReturnListView.as_view()),
     path("admin/returns/<int:pk>/<str:action>/", return_views.AdminReturnActionView.as_view()),
     # reviews and delivery areas

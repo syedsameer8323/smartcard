@@ -1,0 +1,77 @@
+/* Phase 4: seller earnings, printing, import, analytics */
+.print-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.pick-col{width:2.2rem;text-align:center}
+.earn-note{margin:.25rem 0 1rem;font-size:.9rem}
+.earn-range{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.earn-range .ctl{width:auto}
+.earn-period{display:flex;gap:1.25rem;flex-wrap:wrap;padding:.9rem 1.1rem;border-bottom:1px solid var(--line);font-size:.92rem}
+.good{color:var(--ok,#1a7f4b)}
+.stat b.good{color:var(--ok,#1a7f4b)}
+
+.range-bar{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.range-bar .seg{flex-wrap:wrap}
+.range-bar .ctl{width:auto}
+.delta{display:inline-flex;align-items:center;gap:.25rem;font-weight:700;font-size:.85rem}
+.delta.up{color:var(--ok,#1a7f4b)} .delta.down{color:var(--err,#c0362c)}
+.bars.dense .bar-val{display:none}
+.bars.dense .bar-col{min-width:0}
+.bars.scroll{overflow-x:auto}
+
+.import-modal{width:min(720px,calc(100% - 2rem));max-height:90vh;overflow:auto;display:grid;gap:.8rem;text-align:left}
+.import-modal h3,.import-modal p{margin:0}
+.import-help{font-size:.85rem;line-height:1.5}
+.import-help code{background:var(--surface-2);padding:.05rem .35rem;border-radius:6px}
+.import-drop{border:2px dashed var(--line);border-radius:14px;padding:1rem;display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}
+.import-sum{display:flex;gap:.6rem;flex-wrap:wrap}
+.import-sum span{padding:.2rem .7rem;border-radius:99px;background:var(--surface-2);font-weight:700;font-size:.82rem}
+.import-sum .bad{background:color-mix(in srgb,var(--err,#c0362c) 15%,transparent);color:var(--err,#c0362c)}
+.import-sum .ok{background:color-mix(in srgb,var(--ok,#1a7f4b) 15%,transparent);color:var(--ok,#1a7f4b)}
+.import-rows{max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:12px}
+.import-rows table{width:100%;border-collapse:collapse;font-size:.85rem}
+.import-rows th,.import-rows td{padding:.4rem .6rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.import-rows .err{color:var(--err,#c0362c)}
+
+/* ---------- seller overview: layout + revenue chart ---------- */
+.ov-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:1.5rem;align-items:stretch;margin-bottom:1.5rem}
+.ov-grid>*{min-width:0;margin-bottom:0}
+@media(max-width:1100px){.ov-grid{grid-template-columns:minmax(0,1fr)}}
+.ov-chart{display:flex;flex-direction:column;gap:1rem}
+.ov-head{display:flex;justify-content:space-between;align-items:center;gap:.75rem 1rem;flex-wrap:wrap}
+.ov-head h3{margin:0}
+.ov-head .seg{margin:0;max-width:100%}
+.ov-custom{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+.ov-custom .ctl{width:auto}
+.ov-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.75rem}
+@media(max-width:640px){.ov-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ov-kpi{padding:.7rem .85rem;border-radius:14px;background:var(--bg-alt);display:grid;gap:.1rem;min-width:0}
+.ov-kpi small{font-size:.72rem;font-weight:600;color:var(--muted)}
+.ov-kpi b{font-size:1.15rem;line-height:1.2;letter-spacing:-.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov-kpi .delta{font-size:.72rem}
+.ov-body{transition:opacity .2s}
+.ov-body.is-loading{opacity:.55}
+.ov-side{display:flex;flex-direction:column}
+
+.rc{display:grid;grid-template-columns:3.6rem minmax(0,1fr);grid-template-rows:260px auto;column-gap:.4rem;margin-top:.25rem}
+.rc-y{position:relative}
+.rc-y span{position:absolute;right:.2rem;transform:translateY(50%);font-size:.7rem;font-weight:600;color:var(--muted);white-space:nowrap}
+.rc-plot{position:relative;border-bottom:1px solid var(--line)}
+.rc-grid{position:absolute;left:0;right:0;height:0;border-top:1px dashed var(--line);opacity:.8}
+.rc-cols{position:absolute;inset:0;display:flex;align-items:flex-end;gap:var(--gap,4px);padding:0 4px}
+.rc-col{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:flex-end;justify-content:center;border-radius:8px 8px 0 0;cursor:default}
+.rc-col.on{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.rc-bar{width:100%;max-width:46px;border-radius:6px 6px 0 0;background:linear-gradient(180deg,#FF6A4A,#E8441F);transition:filter .15s}
+.rc-col.on .rc-bar{filter:brightness(1.12)}
+.rc-bar.zero{height:2px;border-radius:1px;background:var(--line)}
+.rc-empty{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:var(--muted);font-size:.9rem;font-weight:600;pointer-events:none}
+.rc-tip{position:absolute;z-index:3;transform:translateX(-50%);padding:.4rem .7rem;border-radius:10px;background:#161926;color:#fff;box-shadow:0 8px 20px rgba(0,0,0,.25);display:grid;gap:.05rem;white-space:nowrap;pointer-events:none}
+.rc-tip small{font-size:.68rem;opacity:.75}
+.rc-tip b{font-size:.95rem}
+.rc-tip.l{transform:translateX(-12%)}
+.rc-tip.r{transform:translateX(-88%)}
+.rc-x{grid-column:2;display:flex;gap:var(--gap,4px);padding:.5rem 4px 0}
+.rc-xl{position:relative;flex:1 1 0;min-width:0;height:1.1rem}
+.rc-xl i{position:absolute;left:50%;transform:translateX(-50%);font-style:normal;font-size:.72rem;font-weight:600;color:var(--muted);white-space:nowrap}
+.rc-xl:first-child i{left:0;transform:none}
+@media(max-width:520px){.rc{grid-template-columns:2.8rem minmax(0,1fr);grid-template-rows:200px auto}}
+/* the theme hides every .seg on small screens (it's meant for the top nav); the range picker must stay */
+.ov-head .seg{display:inline-flex}

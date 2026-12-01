@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.models import Product
-from shop.models import Order, OrderItem
+from shop.models import Order, OrderItem, ReturnRequest
 from shop.serializers import BusinessError
 from users.audit import log_action
 from users.models import Role, SellerProfile, User
@@ -47,18 +47,24 @@ def ledger_queryset():
         Subquery(OrderItem.objects.filter(seller=OuterRef("user_id")).exclude(status__in=("delivered", "cancelled"))
                  .order_by().values("seller").annotate(t=Sum(LINE)).values("t"), output_field=MONEY),
         Value(ZERO), output_field=MONEY)
+    # Refunds the seller has already given back on delivered items (completed returns) are not earnings.
+    returned = Coalesce(
+        Subquery(ReturnRequest.objects.filter(order_item__seller=OuterRef("user_id"), kind="refund", status="completed")
+                 .order_by().values("order_item__seller").annotate(t=Sum("refund_amount")).values("t"), output_field=MONEY),
+        Value(ZERO), output_field=MONEY)
     return SellerProfile.objects.select_related("user").annotate(
-        delivered_gross=items_total(status="delivered"), in_progress_gross=in_progress, paid_out=paid)
+        delivered_gross=items_total(status="delivered"), in_progress_gross=in_progress, paid_out=paid, returned_total=returned)
 
 
 def ledger_row(profile):
     gross = profile.delivered_gross
-    commission = (gross * profile.commission_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
-    net = gross - commission
+    returns = min(profile.returned_total, gross)
+    commission = ((gross - returns) * profile.commission_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
+    net = gross - returns - commission
     return {
         "id": profile.id, "seller_id": profile.user_id, "store_name": profile.store_name or profile.user.name,
         "name": profile.user.name, "email": profile.user.email, "commission_rate": str(profile.commission_rate),
-        "gross": money(gross), "commission": money(commission), "net": money(net),
+        "gross": money(gross), "returns": money(returns), "commission": money(commission), "net": money(net),
         "paid_out": money(profile.paid_out), "balance": money(net - profile.paid_out),
         "in_progress": money(profile.in_progress_gross),
     }
@@ -80,7 +86,7 @@ class AdminLedgerView(generics.ListAPIView):
         response = self.get_paginated_response([ledger_row(p) for p in page])
         totals = [ledger_row(p) for p in ledger_queryset()]
         pick = lambda key: money(sum((Decimal(r[key]) for r in totals), ZERO))  # noqa: E731
-        response.data["summary"] = {"gross": pick("gross"), "commission": pick("commission"), "net": pick("net"),
+        response.data["summary"] = {"gross": pick("gross"), "returns": pick("returns"), "commission": pick("commission"), "net": pick("net"),
                                     "paid_out": pick("paid_out"), "balance": pick("balance")}
         return response
 
@@ -173,11 +179,11 @@ def report_orders(params):
 
 
 def report_sellers(params):
-    header = ["Store", "Seller", "Email", "Status", "Commission %", "Delivered sales", "Commission", "Net earned", "Paid out", "Balance", "In progress"]
+    header = ["Store", "Seller", "Email", "Status", "Commission %", "Delivered sales", "Returns refunded", "Commission", "Net earned", "Paid out", "Balance", "In progress"]
     rows = []
     for p in ledger_queryset().order_by("-created_at")[:MAX_ROWS]:
         r = ledger_row(p)
-        rows.append([r["store_name"], r["name"], r["email"], p.status, r["commission_rate"], r["gross"], r["commission"], r["net"], r["paid_out"], r["balance"], r["in_progress"]])
+        rows.append([r["store_name"], r["name"], r["email"], p.status, r["commission_rate"], r["gross"], r["returns"], r["commission"], r["net"], r["paid_out"], r["balance"], r["in_progress"]])
     return header, rows
 
 

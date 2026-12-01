@@ -45,6 +45,25 @@ export async function downloadInvoice(orderId, code) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+/** Open the seller's packing slips or shipping labels (PDF) in a new tab. kind: "packing-slips" | "labels". */
+export async function openSellerDocument(kind, orderIds) {
+  const tab = window.open("", "_blank"); // opened first so the browser doesn't treat it as a pop-up
+  try {
+    const { data } = await api.get(`/seller/documents/${kind}/`, { params: { orders: orderIds.join(",") }, responseType: "blob" });
+    const url = URL.createObjectURL(data);
+    if (tab) tab.location.href = url;
+    else { const a = document.createElement("a"); a.href = url; a.download = `${kind}.pdf`; document.body.appendChild(a); a.click(); a.remove(); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) {
+    if (tab) tab.close();
+    // error bodies arrive as blobs because of responseType; turn them back into a readable message
+    if (e?.response?.data instanceof Blob) {
+      try { e.response.data = JSON.parse(await e.response.data.text()); } catch { /* keep as is */ }
+    }
+    throw e;
+  }
+}
+
 export const cartApi = {
   get: () => api.get("/cart/"),
   add: (product_id, quantity = 1, variant_id = null) => api.post("/cart/items/", { product_id, quantity, ...(variant_id ? { variant_id } : {}) }),
@@ -77,7 +96,6 @@ export const ordersApi = {
 
 export const sellerApi = {
   profile: () => api.get("/seller/profile/"),
-  stats: () => api.get("/seller/stats/"),
   products: (params) => api.get("/seller/products/", { params }),
   createProduct: (data) => api.post("/seller/products/", data),
   updateProduct: (id, data) => api.patch(`/seller/products/${id}/`, data),
@@ -101,6 +119,13 @@ export const sellerApi = {
   savePickup: (payload) => api.patch("/seller/pickup/", payload),
   shipments: () => api.get("/seller/shipments/"),
   assignShipment: (id, partner_id) => api.post(`/seller/shipments/${id}/assign/`, { partner_id }),
+  stats: (params) => api.get("/seller/stats/", { params }),
+  earnings: (params) => api.get("/seller/earnings/", { params }),
+  earningItems: (params) => api.get("/seller/earnings/items/", { params }),
+  payouts: (params) => api.get("/seller/payouts/", { params }),
+  exportEarnings: (params) => api.get("/seller/earnings/export/", { params, responseType: "blob" }),
+  importProducts: (file, mode) => { const f = new FormData(); f.append("file", file); f.append("mode", mode); return api.post("/seller/products/import/", f); },
+  importTemplate: () => api.get("/seller/products/import/template/", { responseType: "blob" }),
   returns: (params) => api.get("/seller/returns/", { params }),
   returnAction: (id, action, note) => api.post(`/seller/returns/${id}/${action}/`, { note }),
   coupons: () => api.get("/seller/coupons/"),

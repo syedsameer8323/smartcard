@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import Icon from "../../components/Icon.jsx";
 import ProductImage from "../../components/ProductImage.jsx";
 import Spinner from "../../components/Spinner.jsx";
+import ProductImportModal from "../../components/ProductImportModal.jsx";
 import { ConfirmModal, Drawer, EmptyState, PageHeader, Pagination, Skeleton } from "../../components/ui.jsx";
 import { useToast } from "../../components/Toast.jsx";
 import { parseApiError } from "../../services/api.js";
@@ -12,6 +13,7 @@ import { money } from "../../utils/format.js";
 import { compressImage } from "../../utils/image.js";
 import "../../styles/offers.css";
 import "../../styles/phase3.css";
+import "../../styles/phase4.css";
 
 const MAX_PHOTOS = 6;
 
@@ -154,6 +156,7 @@ export default function Products() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState(null);   // null | {} (new) | product
   const [deleting, setDeleting] = useState(null);
+  const [importing, setImporting] = useState(false);
   const [busy, setBusy] = useState(false);
   const cats = useAsync(() => catalogApi.categories(), []);
   const res = useAsync(() => sellerApi.products({ q: dq || undefined, status: status || undefined, page }), [dq, status, page]);
@@ -175,7 +178,7 @@ export default function Products() {
   return (
     <>
       <PageHeader title="Products" subtitle="Manage your catalog and inventory"
-        actions={<button className="btn btn-primary" onClick={() => setEditing({})}><Icon name="plus" size={17} />Add product</button>} />
+        actions={<div className="print-actions"><button className="btn btn-outline" onClick={() => setImporting(true)}>Import CSV</button><button className="btn btn-primary" onClick={() => setEditing({})}><Icon name="plus" size={17} />Add product</button></div>} />
       <section className="panel flush">
         <div className="toolbar">
           <div className="search-box"><Icon name="search" size={18} /><input type="search" placeholder="Search your products…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search products" /></div>
@@ -203,6 +206,7 @@ export default function Products() {
       </section>
       {editing && <ProductForm product={editing} categories={cats.data || []} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); res.reload(); }} />}
       {deleting && <ConfirmModal title="Delete this product?" message={`“${deleting.name}” will be removed from your store. Past orders keep their details.`} busy={busy} onConfirm={remove} onClose={() => setDeleting(null)} />}
+      {importing && <ProductImportModal onClose={() => setImporting(false)} onDone={() => res.reload()} />}
     </>
   );
 }

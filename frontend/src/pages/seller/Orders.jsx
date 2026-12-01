@@ -10,7 +10,8 @@ import {
 } from "../../components/ui.jsx";
 import { useToast } from "../../components/Toast.jsx";
 import { parseApiError } from "../../services/api.js";
-import { sellerApi } from "../../services/shop.js";
+import { openSellerDocument, sellerApi } from "../../services/shop.js";
+import "../../styles/phase4.css";
 import { useAsync } from "../../utils/hooks.js";
 import { money, shortDate, STATUS } from "../../utils/format.js";
 
@@ -44,6 +45,8 @@ export default function Orders() {
   const [tab, setTab] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [cancel, setCancel] = useState(null);
+  const [picked, setPicked] = useState(() => new Set()); // order ids ticked for printing
+  const [printing, setPrinting] = useState("");
 
   const {
     data,
@@ -74,11 +77,27 @@ export default function Orders() {
     }
   };
 
+  const printable = (data || []).filter((o) => !["cancelled", "delivered"].includes(o.status));
+  const toggle = (id) => setPicked((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const print = async (kind) => {
+    const ids = picked.size ? [...picked] : [...new Set(printable.map((o) => o.order_id))];
+    if (!ids.length) { toast.error("There are no open orders to print."); return; }
+    setPrinting(kind);
+    try { await openSellerDocument(kind, ids.slice(0, 50)); }
+    catch (e) { toast.error(parseApiError(e).message || "Couldn't open the document."); } finally { setPrinting(""); }
+  };
+
   return (
     <>
       <PageHeader
         title="Orders"
         subtitle="Fulfil customer orders for your products"
+        actions={(
+          <div className="print-actions">
+            <button className="btn btn-outline" disabled={!!printing} onClick={() => print("packing-slips")}>{printing === "packing-slips" ? "Opening…" : `Packing slips${picked.size ? ` (${picked.size})` : ""}`}</button>
+            <button className="btn btn-outline" disabled={!!printing} onClick={() => print("labels")}>{printing === "labels" ? "Opening…" : `Shipping labels${picked.size ? ` (${picked.size})` : ""}`}</button>
+          </div>
+        )}
       />
 
       <section className="panel flush">
@@ -131,6 +150,8 @@ export default function Orders() {
             <table className={`table ${loading ? "dim" : ""}`}>
               <thead>
                 <tr>
+                  <th className="pick-col"><input type="checkbox" aria-label="Select all open orders" checked={printable.length > 0 && printable.every((o) => picked.has(o.order_id))}
+                    onChange={(e) => setPicked(e.target.checked ? new Set(printable.map((o) => o.order_id)) : new Set())} /></th>
                   <th>Order</th>
                   <th>Item</th>
                   <th>Customer &amp; delivery</th>
@@ -143,6 +164,7 @@ export default function Orders() {
               <tbody>
                 {data.map((o) => (
                   <tr key={o.id}>
+                    <td className="pick-col">{!["cancelled", "delivered"].includes(o.status) && <input type="checkbox" aria-label={`Select ${o.order_code} for printing`} checked={picked.has(o.order_id)} onChange={() => toggle(o.order_id)} />}</td>
                     <td>
                       <b>{o.order_code}</b>
                       <small className="muted block">

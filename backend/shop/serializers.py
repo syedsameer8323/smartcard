@@ -280,11 +280,13 @@ class SellerOrderItemSerializer(serializers.ModelSerializer):
     payment_method = serializers.CharField(source="order.payment_method")
     payment_status = serializers.CharField(source="order.payment_status")
     has_shipment = serializers.SerializerMethodField()
+    order_id = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = OrderItem
         fields = (
             "id",
+            "order_id",
             "has_shipment",
             "order_code",
             "created_at",

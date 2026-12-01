@@ -39,7 +39,7 @@ export default function Finance() {
     <>
       <PageHeader title="Finance" subtitle="What sellers have earned, what the marketplace keeps and what is still owed" />
       {s && <div className="stat-grid">
-        <Stat label="Delivered sales" value={money(s.gross)} />
+        <Stat label="Delivered sales" value={money(s.gross)} hint={Number(s.returns) > 0 ? `after ${money(s.returns)} refunded` : undefined} />
         <Stat label="Commission kept" value={money(s.commission)} />
         <Stat label="Paid to sellers" value={money(s.paid_out)} />
         <Stat label="Still owed" value={money(s.balance)} />
@@ -54,11 +54,11 @@ export default function Finance() {
             : ledger.loading && !ledger.data ? <div className="pad"><Skeleton className="sk-hero" /></div>
             : rows.length === 0 ? <EmptyState icon="dollar" title="No sellers yet" text="Earnings appear here once sellers deliver orders." />
             : <div className="table-wrap"><table className="table">
-              <thead><tr><th>Seller</th><th>Delivered</th><th>Commission</th><th>Net</th><th>Paid out</th><th>Owed</th><th>In progress</th><th /></tr></thead>
+              <thead><tr><th>Seller</th><th>Delivered</th><th>Returns</th><th>Commission</th><th>Net</th><th>Paid out</th><th>Owed</th><th>In progress</th><th /></tr></thead>
               <tbody>{rows.map((r) => (
                 <tr key={r.id}>
                   <td><b>{r.store_name}</b><span className="adm-sub">{r.email}</span></td>
-                  <td>{money(r.gross)}</td><td>{money(r.commission)} <span className="adm-sub">{r.commission_rate}%</span></td><td>{money(r.net)}</td>
+                  <td>{money(r.gross)}</td><td>{Number(r.returns) > 0 ? `−${money(r.returns)}` : "—"}</td><td>{money(r.commission)} <span className="adm-sub">{r.commission_rate}%</span></td><td>{money(r.net)}</td>
                   <td>{money(r.paid_out)}</td><td><b>{money(r.balance)}</b></td><td>{money(r.in_progress)}</td>
                   <td><button className="btn btn-primary btn-sm" disabled={Number(r.balance) <= 0} onClick={() => open(r)}>Record payout</button></td>
                 </tr>

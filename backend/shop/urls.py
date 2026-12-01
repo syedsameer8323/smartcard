@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import SimpleRouter
 
-from . import invoice, notifications, return_views, review_views, seller_views, stock_alerts, views
+from . import invoice, notifications, return_views, review_views, seller_views, shipping_docs, stock_alerts, views
 
 router = SimpleRouter()
 router.register("seller/coupons", views.CouponManagementViewSet, basename="seller-coupons")
@@ -19,6 +19,8 @@ urlpatterns = [
     path("orders/items/<int:item_id>/return/", return_views.CustomerReturnCreateView.as_view()),
     path("returns/", return_views.CustomerReturnListView.as_view()),
     path("returns/<int:pk>/cancel/", return_views.CustomerReturnCancelView.as_view()),
+    path("seller/documents/packing-slips/", shipping_docs.PackingSlipView.as_view()),
+    path("seller/documents/labels/", shipping_docs.ShippingLabelView.as_view()),
     path("seller/returns/", return_views.SellerReturnListView.as_view()),
     path("seller/returns/<int:pk>/<str:action>/", return_views.SellerReturnActionView.as_view()),
     path("notifications/", notifications.NotificationListView.as_view()),
