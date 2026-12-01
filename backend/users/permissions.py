@@ -25,3 +25,7 @@ class IsAdminRole(HasRole):
 
 class IsSellerOrAdmin(HasRole):
     allowed_roles = (Role.SELLER, Role.ADMIN)
+
+
+class IsDeliveryPartner(HasRole):
+    allowed_roles = (Role.DELIVERY,)

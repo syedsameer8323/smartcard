@@ -81,6 +81,9 @@ class Order(models.Model):
     locality = models.CharField(max_length=160, blank=True)
     state = models.CharField(max_length=100, blank=True)
     delivery_instructions = models.CharField(max_length=500, blank=True)
+    # Snapshot of the pin the customer dropped, so later address edits never move an existing order.
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     cancel_reason = models.CharField(
         max_length=300,
         blank=True,
@@ -245,6 +248,8 @@ class ShippingAddress(models.Model):
     postal_code = models.CharField(max_length=10)
 
     delivery_instructions = models.CharField(max_length=500, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     is_default = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)

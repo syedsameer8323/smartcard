@@ -10,6 +10,7 @@ import "../styles/admin.css";
 const NAV = [
   ["/admin", "chart", "Dashboard", true],
   ["/admin/orders", "truck", "Orders"],
+  ["/admin/delivery", "truck", "Delivery"],
   ["/admin/products", "box", "Products"],
   ["/admin/categories", "list", "Categories"],
   ["/admin/sellers", "store", "Sellers"],

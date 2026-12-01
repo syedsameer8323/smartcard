@@ -25,6 +25,12 @@ import AdminSettings from "./pages/admin/Settings.jsx";
 import AdminSupport from "./pages/admin/Support.jsx";
 import AdminSupportTicket from "./pages/admin/SupportTicket.jsx";
 import AdminStaff from "./pages/admin/Staff.jsx";
+import AdminDelivery from "./pages/admin/Delivery.jsx";
+import DeliveryLayout from "./components/DeliveryLayout.jsx";
+import DeliveryDashboard from "./pages/delivery/Dashboard.jsx";
+import ShipmentRun from "./pages/delivery/ShipmentRun.jsx";
+import TrackOrder from "./pages/customer/TrackOrder.jsx";
+import SellerDeliveries from "./pages/seller/Deliveries.jsx";
 import SupportPage from "./pages/SupportPage.jsx";
 import Home from "./pages/customer/Home.jsx";
 import Shop from "./pages/customer/Shop.jsx";
@@ -62,6 +68,7 @@ export default function App() {
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/orders/:id/track" element={<TrackOrder />} />
           <Route path="/support" element={<SupportPage />} />
         </Route>
       </Route>
@@ -71,6 +78,7 @@ export default function App() {
           <Route path="/seller" element={<Overview />} />
           <Route path="/seller/products" element={<SellerProducts />} />
           <Route path="/seller/orders" element={<SellerOrders />} />
+          <Route path="/seller/deliveries" element={<SellerDeliveries />} />
           <Route path="/seller/offers" element={<SellerOffers />} />
           <Route path="/seller/coupons" element={<SellerCoupons />} />
           <Route path="/seller/support" element={<SupportPage />} />
@@ -95,6 +103,14 @@ export default function App() {
           <Route path="/admin/support" element={<AdminSupport />} />
           <Route path="/admin/support/:id" element={<AdminSupportTicket />} />
           <Route path="/admin/staff" element={<AdminStaff />} />
+          <Route path="/admin/delivery" element={<AdminDelivery />} />
+        </Route>
+      </Route>
+
+      <Route element={<ProtectedRoute roles={["delivery"]} />}>
+        <Route element={<DeliveryLayout />}>
+          <Route path="/delivery" element={<DeliveryDashboard />} />
+          <Route path="/delivery/shipments/:id" element={<ShipmentRun />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

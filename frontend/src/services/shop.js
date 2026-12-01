@@ -22,6 +22,7 @@ export const wishlistApi = {
 
 export const ordersApi = {
   list: () => api.get("/orders/"),
+  tracking: (id) => api.get(`/orders/${id}/tracking/`),
   cancel: (id, body = {}) => api.post(`/orders/${id}/cancel/`, body),
   checkout: (payload) => api.post("/orders/", payload),
   applyCoupon: (code) => api.post("/coupons/apply/", { code }),
@@ -58,8 +59,22 @@ export const sellerApi = {
   createOffer: (payload) => api.post("/seller/offers/", payload),
   updateOffer: (id, payload) => api.patch(`/seller/offers/${id}/`, payload),
   deleteOffer: (id) => api.delete(`/seller/offers/${id}/`),
+  pickup: () => api.get("/seller/pickup/"),
+  savePickup: (payload) => api.patch("/seller/pickup/", payload),
+  shipments: () => api.get("/seller/shipments/"),
+  assignShipment: (id, partner_id) => api.post(`/seller/shipments/${id}/assign/`, { partner_id }),
   coupons: () => api.get("/seller/coupons/"),
   createCoupon: (payload) => api.post("/seller/coupons/", payload),
   updateCoupon: (id, payload) => api.patch(`/seller/coupons/${id}/`, payload),
   deleteCoupon: (id) => api.delete(`/seller/coupons/${id}/`),
+};
+
+export const deliveryApi = {
+  me: () => api.get("/delivery/me/"),
+  setAvailable: (is_available) => api.patch("/delivery/me/", { is_available }),
+  shipments: () => api.get("/delivery/shipments/"),
+  shipment: (id) => api.get(`/delivery/shipments/${id}/`),
+  start: (id) => api.post(`/delivery/shipments/${id}/start/`),
+  ping: (id, body) => api.post(`/delivery/shipments/${id}/ping/`, body, { timeout: 8000 }),
+  deliver: (id, otp) => api.post(`/delivery/shipments/${id}/deliver/`, { otp }),
 };

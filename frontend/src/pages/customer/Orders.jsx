@@ -379,6 +379,12 @@ export default function Orders() {
                 </div>
 
                 <div className="order-actions">
+                  {o.items?.some((i) => ["shipped", "out_for_delivery"].includes(i.status)) && (
+                    <Link to={`/orders/${o.id}/track`} className="btn btn-primary btn-sm">
+                      📍 Track on map
+                    </Link>
+                  )}
+
                   {(o.payment_method === "razorpay" || o.payment_method === "upi_qr") &&
                     o.payment_status !== "paid" && (
                       <button

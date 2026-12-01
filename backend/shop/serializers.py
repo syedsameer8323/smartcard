@@ -125,6 +125,8 @@ class OrderSerializer(serializers.ModelSerializer):
             "state",
             "postal_code",
             "delivery_instructions",
+            "latitude",
+            "longitude",
             "created_at",
             "items",
         )
@@ -217,6 +219,20 @@ class CheckoutSerializer(serializers.Serializer):
         required=False,
         allow_blank=True,
     )
+    latitude = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True,
+        min_value=Decimal("-90"), max_value=Decimal("90"),
+    )
+    longitude = serializers.DecimalField(
+        max_digits=9, decimal_places=6, required=False, allow_null=True,
+        min_value=Decimal("-180"), max_value=Decimal("180"),
+    )
+
+    def validate(self, attrs):
+        # A pin needs both halves; a lone latitude would be meaningless.
+        if (attrs.get("latitude") is None) != (attrs.get("longitude") is None):
+            raise serializers.ValidationError("Drop the pin again: location needs both latitude and longitude.")
+        return attrs
 
     def validate_postal_code(self, value):
         if not re.fullmatch(r"[0-9A-Za-z -]{4,10}", value.strip()):
@@ -241,11 +257,13 @@ class SellerOrderItemSerializer(serializers.ModelSerializer):
     line_total = serializers.SerializerMethodField()
     payment_method = serializers.CharField(source="order.payment_method")
     payment_status = serializers.CharField(source="order.payment_status")
+    has_shipment = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
         fields = (
             "id",
+            "has_shipment",
             "order_code",
             "created_at",
             "customer",
@@ -281,6 +299,10 @@ class SellerOrderItemSerializer(serializers.ModelSerializer):
 
     def get_line_total(self, obj):
         return f"{obj.line_total:.2f}"
+
+    def get_has_shipment(self, obj):
+        # Uses the prefetch from seller_items(); a delivery partner owns the last mile once this is true.
+        return any(s.status != "cancelled" for s in obj.shipments.all())
 
 
 class CouponSerializer(serializers.ModelSerializer):
@@ -354,6 +376,16 @@ class ShippingAddressSerializer(serializers.ModelSerializer):
         model = ShippingAddress
         exclude = ("user",)
         read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        lat = attrs.get("latitude", getattr(self.instance, "latitude", None))
+        lng = attrs.get("longitude", getattr(self.instance, "longitude", None))
+        if (lat is None) != (lng is None):
+            raise serializers.ValidationError("Location needs both latitude and longitude.")
+        for value, limit, name in ((lat, 90, "latitude"), (lng, 180, "longitude")):
+            if value is not None and abs(value) > limit:
+                raise serializers.ValidationError({name: "Out of range."})
+        return attrs
 
     def validate_phone(self, value):
         if not re.fullmatch(r"\+?[0-9 ()-]{7,20}", value):

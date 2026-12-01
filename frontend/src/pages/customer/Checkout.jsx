@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import MapPicker from "../../components/MapPicker.jsx";
 import ProductImage from "../../components/ProductImage.jsx";
 import Spinner from "../../components/Spinner.jsx";
 import TextField from "../../components/TextField.jsx";
@@ -24,6 +25,8 @@ const initial = (user) => ({
   state: "",
   postal_code: "",
   delivery_instructions: "",
+  latitude: null,
+  longitude: null,
   payment_method: "cod",
 });
 
@@ -111,6 +114,8 @@ export default function Checkout() {
           state: preferred.state || "",
           postal_code: preferred.postal_code || "",
           delivery_instructions: preferred.delivery_instructions || "",
+          latitude: preferred.latitude != null ? Number(preferred.latitude) : null,
+          longitude: preferred.longitude != null ? Number(preferred.longitude) : null,
         }));
       }
     }).catch(() => {});
@@ -277,6 +282,8 @@ export default function Checkout() {
           state: form.state,
           postal_code: form.postal_code,
           delivery_instructions: form.delivery_instructions,
+          latitude: form.latitude,
+          longitude: form.longitude,
           is_default: selectedAddressId
             ? !!addresses.find((a) => String(a.id) === selectedAddressId)?.is_default
             : addresses.length === 0,
@@ -402,6 +409,8 @@ export default function Checkout() {
                           state: a.state || "",
                           postal_code: a.postal_code || "",
                           delivery_instructions: a.delivery_instructions || "",
+                          latitude: a.latitude != null ? Number(a.latitude) : null,
+                          longitude: a.longitude != null ? Number(a.longitude) : null,
                         }));
                       }}
                     />
@@ -425,6 +434,12 @@ export default function Checkout() {
               <TextField label="PIN code" name="postal_code" value={form.postal_code} onChange={set} error={errors.postal_code} required />
               <TextField label="Delivery instructions (optional)" name="delivery_instructions" value={form.delivery_instructions} onChange={set} />
             </div>
+
+            <h4 className="mt">Pin your doorstep <small className="muted">(recommended)</small></h4>
+            <MapPicker
+              value={form.latitude != null && form.longitude != null ? { lat: form.latitude, lng: form.longitude } : null}
+              onChange={(p) => setForm((f) => ({ ...f, latitude: p ? p.lat : null, longitude: p ? p.lng : null }))}
+            />
             <label className="check checkout-save">
               <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} />
               Save this address for next time

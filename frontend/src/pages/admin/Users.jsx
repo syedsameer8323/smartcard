@@ -38,7 +38,7 @@ export default function Users() {
         <div className="toolbar">
           <div className="search-box"><Icon name="search" size={18} /><input type="search" placeholder="Search name or email…" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search users" /></div>
           <div className="adm-filters">
-            <select className="ctl" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }} aria-label="Role"><option value="">All roles</option><option value="customer">Customers</option><option value="seller">Sellers</option><option value="admin">Admins</option></select>
+            <select className="ctl" value={role} onChange={(e) => { setRole(e.target.value); setPage(1); }} aria-label="Role"><option value="">All roles</option><option value="customer">Customers</option><option value="seller">Sellers</option><option value="delivery">Delivery partners</option><option value="admin">Admins</option></select>
             <div className="seg" role="tablist">{STATES.map(([v, l]) => <button key={v} role="tab" aria-selected={state === v} className={state === v ? "on" : ""} onClick={() => { setState(v); setPage(1); }}>{l}</button>)}</div>
           </div>
         </div>

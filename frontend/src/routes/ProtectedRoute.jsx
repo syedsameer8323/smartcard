@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import Spinner from "../components/Spinner.jsx";
 
-export const ROLE_HOME = { customer: "/dashboard", seller: "/seller", admin: "/admin" };
+export const ROLE_HOME = { customer: "/dashboard", seller: "/seller", admin: "/admin", delivery: "/delivery" };
 
 /** Requires login; optional `roles` restricts to specific roles (CustomerRoute/SellerRoute/AdminRoute). */
 export function ProtectedRoute({ roles }) {

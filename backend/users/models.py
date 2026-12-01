@@ -11,6 +11,7 @@ class Role(models.TextChoices):
     CUSTOMER = "customer", "Customer"
     SELLER = "seller", "Seller"
     ADMIN = "admin", "Admin"
+    DELIVERY = "delivery", "Delivery partner"
 
 
 # Roles anyone may pick on the public registration form. ADMIN is deliberately absent.
@@ -100,6 +101,10 @@ class SellerProfile(models.Model):
     # Platform commission (%) used by the finance reports later. 10% is a placeholder default.
     commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("10.00"))
     status_reason = models.CharField(max_length=300, blank=True)
+    # Where delivery partners collect parcels. Copied onto each Shipment as a snapshot.
+    pickup_address = models.CharField(max_length=300, blank=True)
+    pickup_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    pickup_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     reviewed_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     reviewed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

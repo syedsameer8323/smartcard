@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState } from "react";
 import ProductImage from "../../components/ProductImage.jsx";
 import {
@@ -201,7 +202,13 @@ export default function Orders() {
                     </td>
 
                     <td className="right nowrap">
-                      {NEXT[o.status] && (
+                      {o.has_shipment && ["shipped", "out_for_delivery"].includes(o.status) && (
+                        <Link to="/seller/deliveries" className="btn btn-outline btn-sm">
+                          Manage delivery
+                        </Link>
+                      )}
+
+                      {NEXT[o.status] && !(o.has_shipment && ["shipped", "out_for_delivery"].includes(o.status)) && (
                         <button
                           className="btn btn-primary btn-sm"
                           disabled={busyId === o.id}

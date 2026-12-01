@@ -29,6 +29,14 @@ export const adminApi = {
   cancelOrder: (id, body) => api.post(`/admin/orders/${id}/cancel/`, body),
   setItemStatus: (id, itemId, body) => api.post(`/admin/orders/${id}/items/${itemId}/status/`, body),
   payments: (params) => api.get("/admin/payments/", { params }),
+  // delivery
+  deliveryPartners: () => api.get("/admin/delivery/partners/"),
+  createPartner: (body) => api.post("/admin/delivery/partners/", body),
+  updatePartner: (id, body) => api.patch(`/admin/delivery/partners/${id}/`, body),
+  deliveryShipments: (params) => api.get("/admin/delivery/shipments/", { params }),
+  assignShipment: (id, partner_id) => api.post(`/admin/delivery/shipments/${id}/assign/`, { partner_id }),
+  resetShipmentOtp: (id) => api.post(`/admin/delivery/shipments/${id}/reset-otp/`),
+  deliveryLive: () => api.get("/admin/delivery/live/"),
   // finance and reports
   finance: (params) => api.get("/admin/finance/", { params }),
   payouts: (params) => api.get("/admin/finance/payouts/", { params }),

@@ -22,6 +22,13 @@ from .cancellation import SELLER_REASONS, cancel_items
 from .email_notifications import schedule_order_notification
 from .models import Order, OrderItem
 from .serializers import BusinessError, SellerOrderItemSerializer
+from .status import (  # noqa: F401  (re-exported for older imports)
+    EMAIL_EVENTS,
+    FLOW,
+    TIMESTAMP_FIELDS,
+    collect_cod_if_complete,
+    get_order_status,
+)
 
 
 LINE = ExpressionWrapper(
@@ -30,74 +37,10 @@ LINE = ExpressionWrapper(
 )
 
 
-FLOW = {
-    "pending": ["confirmed", "cancelled"],
-    "confirmed": ["processing", "cancelled"],
-    "processing": ["shipped", "cancelled"],
-    "shipped": ["out_for_delivery"],
-    "out_for_delivery": ["delivered"],
-    "delivered": [],
-    "cancelled": [],
-}
-
-
-TIMESTAMP_FIELDS = {
-    "confirmed": "confirmed_at",
-    "processing": "processing_at",
-    "shipped": "shipped_at",
-    "out_for_delivery": "out_for_delivery_at",
-    "delivered": "delivered_at",
-}
-
-
-EMAIL_EVENTS = {
-    "confirmed": "order_confirmed",
-    "shipped": "order_shipped",
-    "out_for_delivery": "out_for_delivery",
-    "delivered": "order_delivered",
-    "cancelled": "order_cancelled",
-}
-
-
 def seller_items(user):
     return OrderItem.objects.filter(
         seller=user
-    ).select_related("order__user")
-
-
-def get_order_status(order):
-    """
-    Calculate the overall customer-facing order status.
-
-    This follows the priority used by OrderSerializer:
-    the least advanced active item determines the order status.
-    """
-    statuses = set(
-        order.items.values_list("status", flat=True)
-    )
-
-    if not statuses:
-        return "pending"
-
-    if statuses == {"cancelled"}:
-        return "cancelled"
-
-    statuses.discard("cancelled")
-
-    priority = [
-        "pending",
-        "confirmed",
-        "processing",
-        "shipped",
-        "out_for_delivery",
-        "delivered",
-    ]
-
-    for current_status in priority:
-        if current_status in statuses:
-            return current_status
-
-    return "pending"
+    ).select_related("order__user").prefetch_related("shipments")
 
 
 class SellerStatsView(APIView):
@@ -220,6 +163,16 @@ class SellerOrderUpdateView(APIView):
                 f"{item.status} to {new_status}."
             )
 
+        # Once a delivery partner owns the last mile, the OTP flow is the only way to "delivered".
+        if new_status in ("out_for_delivery", "delivered"):
+            from delivery.services import item_is_in_shipment
+
+            if item_is_in_shipment(item):
+                raise BusinessError(
+                    "A delivery partner handles this step. Assign one under Deliveries; the "
+                    "customer's delivery code completes the order."
+                )
+
         refund_total = 0
 
         if new_status == "cancelled":
@@ -258,16 +211,13 @@ class SellerOrderUpdateView(APIView):
 
             item.save(update_fields=update_fields)
 
-            # Cash is collected once every active item of a COD order is delivered.
-            # "cod_collected" (not "paid") keeps the online-refund logic from treating cash as a card payment.
-            if (
-                new_status == "delivered"
-                and order.payment_method == "cod"
-                and order.payment_status == "cod_pending"
-                and not order.items.exclude(status__in=("delivered", "cancelled")).exists()
-            ):
-                order.payment_status = "cod_collected"
-                order.save(update_fields=["payment_status"])
+            if new_status == "shipped":
+                from delivery.services import ensure_shipment
+
+                ensure_shipment(order, request.user, [item])
+
+            if new_status == "delivered":
+                collect_cod_if_complete(order)
 
         # Refresh item statuses before calculating the overall status.
         new_order_status = get_order_status(order)

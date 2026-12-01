@@ -44,6 +44,7 @@ INSTALLED_APPS = [
     "shop",
     "assistant",  
     "adminpanel",
+    "delivery",
 ]
 
 # =========================================================
@@ -164,6 +165,7 @@ REST_FRAMEWORK = {
         "google_login": "20/min",
         "assistant_chat": "30/min",       
         "assistant_chat_anon": "12/min",
+        "delivery_ping": "30/min",
     },
 }
 
@@ -329,3 +331,13 @@ if TESTING:
     # Tests must never depend on your real key in .env or call Google. The CAPTCHA tests switch it on
     # explicitly with override_settings(RECAPTCHA_SECRET_KEY=...).
     RECAPTCHA_SECRET_KEY = ""
+
+
+# =========================================================
+# DELIVERY TRACKING
+# =========================================================
+
+# Lets a delivery partner replay a fake route so tracking can be demoed without walking.
+# On by default only while DEBUG is on; set DELIVERY_ALLOW_SIMULATION=True to demo on a live deploy.
+DELIVERY_ALLOW_SIMULATION = os.environ.get("DELIVERY_ALLOW_SIMULATION", str(DEBUG)).lower() == "true"
+DELIVERY_OTP_MAX_ATTEMPTS = int(os.environ.get("DELIVERY_OTP_MAX_ATTEMPTS", "5"))

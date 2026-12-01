@@ -9,5 +9,6 @@ export const dayLabel = (iso) =>
   new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" });
 
 export const STATUS = {
-  pending: "Pending", confirmed: "Confirmed", shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled",
+  pending: "Pending", confirmed: "Confirmed", processing: "Processing", shipped: "Shipped", out_for_delivery: "Out for delivery",
+  awaiting_partner: "Needs a partner", assigned: "Assigned", delivered: "Delivered", cancelled: "Cancelled",
 };

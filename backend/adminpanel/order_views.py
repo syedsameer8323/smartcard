@@ -152,6 +152,11 @@ class AdminOrderItemStatusView(APIView):
                 fields.append(stamp)
             item.save(update_fields=fields)
 
+            if new_status == "shipped" and item.seller_id:
+                from delivery.services import ensure_shipment
+
+                ensure_shipment(order, item.seller, [item])
+
             if order.payment_method == "cod":
                 open_items = order.items.exclude(status__in=("delivered", "cancelled")).exists()
                 if order.payment_status == "cod_pending" and new_status == "delivered" and not open_items:
