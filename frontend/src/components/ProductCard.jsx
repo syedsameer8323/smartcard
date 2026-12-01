@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
 import ProductImage from "./ProductImage.jsx";
 import PriceTag, { OfferBadge } from "./PriceTag.jsx";
+import { RatingBadge } from "./Stars.jsx";
 import Spinner from "./Spinner.jsx";
 import { useShop } from "../context/ShopContext.jsx";
 
@@ -25,10 +26,12 @@ export function WishlistButton({ product }) {
 /** variant="round" is the compact icon button used on product cards. */
 export function AddToCartButton({ product, className = "btn btn-primary btn-sm", label = "Add", variant }) {
   const { addToCart } = useShop();
+  const navigate = useNavigate();
   const [state, setState] = useState("idle"); // idle | busy | done
   const out = product.stock === 0;
 
   const onClick = async () => {
+    if (product.variants?.length) { navigate(`/product/${product.id}`); return; } // needs a size / colour first
     setState("busy");
     const ok = await addToCart(product.id);
     setState(ok ? "done" : "idle");
@@ -69,6 +72,7 @@ export default function ProductCard({ product }) {
         <span className="pc-cat">{product.category_detail?.name || "General"}</span>
         <Link to={`/product/${product.id}`} className="pc-name">{product.name}</Link>
         <span className="pc-seller">by {product.seller_name}</span>
+        <span className="pc-rating"><RatingBadge product={product} /></span>
         <div className="pc-foot">
           <PriceTag product={product} />
           <AddToCartButton product={product} variant="round" />

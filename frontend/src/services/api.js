@@ -103,6 +103,8 @@ export const authApi = {
   resendLoginOTP: (payload) => api.post("/auth/login/resend-otp/", payload),
   logout: (refresh) => api.post("/auth/logout/", { refresh }),
   me: () => api.get("/auth/me/"),
+  updateProfile: (name) => api.patch("/auth/me/", { name }),
+  changePassword: (payload) => api.post("/auth/change-password/", payload),
   forgotPassword: (email) => api.post("/auth/forgot-password/", { email }),
   resetPassword: (payload) => api.post("/auth/reset-password/", payload),
 };

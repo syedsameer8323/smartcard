@@ -11,6 +11,7 @@ import { useShop } from "../../context/ShopContext.jsx";
 import { parseApiError } from "../../services/api.js";
 import { ordersApi } from "../../services/shop.js";
 import { money } from "../../utils/format.js";
+import { etaText, usePincode } from "../../components/PincodeCheck.jsx";
 import { gstIncluded, shippingFor, useStoreSettings } from "../../utils/storeSettings.js";
 import "../../styles/checkout-payments.css";
 
@@ -134,6 +135,13 @@ export default function Checkout() {
   const discount = coupon ? Number(coupon.discount_amount || coupon.discount || 0) : 0;
   const shipping = shippingFor(storeSettings, Math.max(0, subtotal - discount));
   const total = Math.max(0, subtotal - discount + shipping);
+
+  const pinInfo = usePincode(form.postal_code).result;
+  const codBlocked = !!pinInfo && pinInfo.serviceable && !pinInfo.cod_available;
+  const pinBlocked = !!pinInfo && !pinInfo.serviceable;
+  useEffect(() => {
+    if (codBlocked && form.payment_method === "cod") setForm((f) => ({ ...f, payment_method: "razorpay" }));
+  }, [codBlocked, form.payment_method]);
 
   if (!cart.items?.length) {
     return (
@@ -435,6 +443,12 @@ export default function Checkout() {
               <TextField label="Delivery instructions (optional)" name="delivery_instructions" value={form.delivery_instructions} onChange={set} />
             </div>
 
+            {pinInfo && (
+              <small className={`pin-hint ${pinInfo.serviceable ? "ok" : "bad"}`} role="status">
+                {pinInfo.serviceable ? `${etaText(pinInfo)}${codBlocked ? " · Cash on delivery isn't available for this PIN" : ""}` : pinInfo.message}
+              </small>
+            )}
+
             <h4 className="mt">Pin your doorstep <small className="muted">(recommended)</small></h4>
             <MapPicker
               value={form.latitude != null && form.longitude != null ? { lat: form.latitude, lng: form.longitude } : null}
@@ -447,7 +461,7 @@ export default function Checkout() {
 
             <h3 className="mt">Payment method</h3>
             <div className="pay-options">
-              <button type="button" className={`pay-card ${form.payment_method === "cod" ? "active" : ""}`} onClick={() => selectMethod("cod")}>
+              <button type="button" className={`pay-card ${form.payment_method === "cod" ? "active" : ""} ${codBlocked ? "is-disabled" : ""}`} disabled={codBlocked} onClick={() => selectMethod("cod")}>
                 <span className="pay-card-icon"><IconCod /></span>
                 <span className="pay-card-body">
                   <b>Cash on Delivery</b>
@@ -514,7 +528,7 @@ export default function Checkout() {
             <div className="sum-row total"><span>Total</span><b>{money(total)}</b></div>
             {gstIncluded(storeSettings, Math.max(0, subtotal - discount)) > 0 && <small className="muted block checkout-note">Includes GST ({Number(storeSettings.gst_percent)}%): {money(gstIncluded(storeSettings, Math.max(0, subtotal - discount)))}</small>}
             <small className="muted block checkout-note">{shipping > 0 ? "A shipping charge applies to this order." : "Shipping is free on this order."}</small>
-            <button className="btn btn-primary btn-block btn-lg" disabled={busy || qrBusy}>
+            <button className="btn btn-primary btn-block btn-lg" disabled={busy || qrBusy || pinBlocked}>
               {busy || qrBusy ? <><Spinner /> Processing…</> : btnLabel}
             </button>
             <p className="muted small checkout-safe">🔒 Card and UPI details are handled by Razorpay. SmartCart never stores them.</p>

@@ -23,6 +23,16 @@ export const adminApi = {
   createCategory: (body) => api.post("/admin/categories/", body),
   updateCategory: (id, body) => api.patch(`/admin/categories/${id}/`, body),
   deleteCategory: (id) => api.delete(`/admin/categories/${id}/`),
+  returns: (params) => api.get("/admin/returns/", { params }),
+  returnAction: (id, action, note) => api.post(`/admin/returns/${id}/${action}/`, { note }),
+  // reviews and delivery areas
+  reviews: (params) => api.get("/admin/reviews/", { params }),
+  moderateReview: (id, body) => api.post(`/admin/reviews/${id}/moderate/`, body),
+  deleteReview: (id) => api.delete(`/admin/reviews/${id}/`),
+  serviceAreas: (params) => api.get("/admin/service-areas/", { params }),
+  addServiceAreas: (body) => api.post("/admin/service-areas/add/", body),
+  updateServiceArea: (id, body) => api.patch(`/admin/service-areas/${id}/`, body),
+  deleteServiceArea: (id) => api.delete(`/admin/service-areas/${id}/`),
   // orders and payments
   orders: (params) => api.get("/admin/orders/", { params }),
   order: (id) => api.get(`/admin/orders/${id}/`),

@@ -30,10 +30,11 @@ export default function Cart() {
                 <Link to={`/product/${i.product.id}`} className="pcard-name">{i.product.name}</Link>
                 <span className="muted small">by {i.product.seller_name}</span>
                 <PriceTag product={i.product} size="sm" />
-                {i.product.stock < i.quantity && <span className="field-error">Only {i.product.stock} available</span>}
+                {i.variant && <span className="muted small">Option: <b>{i.variant.label}</b></span>}
+                {i.available < i.quantity && <span className="field-error">Only {i.available} available</span>}
                 <button className="link-btn" onClick={() => removeItem(i.id)}><Icon name="trash" size={15} />Remove</button>
               </div>
-              <QtyStepper value={i.quantity} max={i.product.stock} onChange={(q) => updateQty(i.id, q)} />
+              <QtyStepper value={i.quantity} max={i.available ?? i.product.stock} onChange={(q) => updateQty(i.id, q)} />
               <strong className="cart-total">{money(i.line_total)}</strong>
             </li>
           ))}

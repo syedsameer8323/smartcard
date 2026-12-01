@@ -1,0 +1,142 @@
+"""Returns and replacements: who may ask, and how a request moves from 'requested' to 'completed'.
+
+requested -> approved | rejected   (seller or admin decides)
+approved  -> received              (the item is back with the seller)
+received  -> completed             (refund sent, or replacement dispatched)
+requested -> cancelled             (the customer changes their mind)
+"""
+import logging
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+
+from adminpanel.models import PlatformSetting
+
+from .models import OrderItem, ReturnRequest, SellerNotification
+from .notifications import notify
+from .refunds import RefundError, item_net_shares, start_refund
+from .serializers import BusinessError
+
+logger = logging.getLogger(__name__)
+
+# action -> (statuses it can start from, status it moves to)
+ACTIONS = {
+    "approve": (("requested",), "approved"),
+    "reject": (("requested",), "rejected"),
+    "received": (("approved",), "received"),
+    "complete": (("received",), "completed"),
+}
+CUSTOMER_MESSAGES = {
+    "approved": ("Return approved", "Your {kind} request for {name} was approved."),
+    "rejected": ("Return not approved", "Your {kind} request for {name} was declined."),
+    "received": ("Item received", "The seller received {name}. We're processing your {kind}."),
+    "completed": ("Return completed", "Your {kind} for {name} is complete."),
+}
+
+
+def return_window_days():
+    return PlatformSetting.load().return_window_days
+
+
+def return_info(item, window_days, requests):
+    """What the customer's UI needs for one order item.
+
+    `requests` is every ReturnRequest of the item (newest first). Returns
+    {can_request, blocked_reason, until, request}.
+    """
+    latest = requests[0] if requests else None
+    info = {"can_request": False, "blocked_reason": "", "until": None, "request": None}
+    if latest is not None:
+        info["request"] = {"id": latest.id, "kind": latest.kind, "status": latest.status, "status_label": latest.get_status_display(),
+                           "seller_note": latest.seller_note, "refund_amount": f"{latest.refund_amount:.2f}"}
+    if item.status != "delivered" or not item.delivered_at:
+        return info
+    if window_days <= 0:
+        info["blocked_reason"] = "Returns are not available right now."
+        return info
+    until = item.delivered_at + timedelta(days=window_days)
+    info["until"] = until.isoformat()
+    if any(r.status in ReturnRequest.OPEN_STATES or r.status == "completed" for r in requests):
+        info["blocked_reason"] = "A return is already in progress or completed for this item." if latest and latest.status != "completed" else "This item has already been returned."
+    elif timezone.now() > until:
+        info["blocked_reason"] = f"The {window_days}-day return window has ended."
+    else:
+        info["can_request"] = True
+    return info
+
+
+@transaction.atomic
+def create_request(user, item_id, kind, reason, note):
+    item = OrderItem.objects.select_for_update().select_related("order", "seller").filter(pk=item_id, order__user=user).first()
+    if item is None:
+        raise BusinessError("Order item not found.")
+    if kind not in ReturnRequest.Kind.values:
+        raise BusinessError("Choose return for refund or replacement.")
+    if reason not in ReturnRequest.Reason.values:
+        raise BusinessError("Please choose a reason.")
+    note = str(note or "").strip()[:500]
+    if reason == "other" and not note:
+        raise BusinessError("Please describe the problem.")
+    info = return_info(item, return_window_days(), list(item.returns.all()))
+    if not info["can_request"]:
+        raise BusinessError(info["blocked_reason"] or "This item can't be returned yet. You can ask once it's delivered.")
+    rr = ReturnRequest.objects.create(order_item=item, user=user, kind=kind, reason=reason, note=note)
+    if item.seller_id:
+        SellerNotification.objects.create(seller_id=item.seller_id, order=item.order, title="Return requested",
+                                          message=f"{item.order.code}: customer asked for a {rr.get_kind_display().lower()} of {item.name}.")
+    notify(user, "return", "Return requested", f"We sent your request for {item.name} to the seller.", "/returns")
+    return rr
+
+
+@transaction.atomic
+def cancel_request(user, pk):
+    rr = ReturnRequest.objects.select_for_update().filter(pk=pk, user=user).first()
+    if rr is None:
+        raise BusinessError("Request not found.")
+    if rr.status != "requested":
+        raise BusinessError("Only a request that hasn't been decided yet can be cancelled.")
+    rr.status = "cancelled"
+    rr.save(update_fields=["status", "updated_at"])
+    return rr
+
+
+@transaction.atomic
+def apply_action(rr_id, action, note="", *, seller=None):
+    """Move a request forward. `seller` limits the request to that seller's items (None = admin)."""
+    if action not in ACTIONS:
+        raise BusinessError("Unknown action.")
+    rr = ReturnRequest.objects.select_for_update().select_related("order_item__order", "user").filter(pk=rr_id).first()
+    if rr is None or (seller is not None and rr.order_item.seller_id != seller.id):
+        raise BusinessError("Request not found.")
+    allowed, new_status = ACTIONS[action]
+    if rr.status not in allowed:
+        raise BusinessError(f"This request is '{rr.get_status_display().lower()}', so you can't {action} it now.")
+    note = str(note or "").strip()[:500]
+    if action == "reject" and not note:
+        raise BusinessError("Please tell the customer why it was declined.")
+
+    item = rr.order_item
+    if action == "complete" and rr.kind == "refund":
+        order = item.order
+        amount = item_net_shares(order).get(item.id, 0)
+        rr.refund_amount = amount
+        if order.payment_status == "paid" and amount > 0:
+            try:
+                rr.refund_reference = start_refund(order, amount, {"return_request": str(rr.pk)})
+            except RefundError as exc:
+                logger.exception("Return refund failed for request %s", rr.pk)
+                raise BusinessError(f"We couldn't start the refund. {exc}")
+        else:  # cash on delivery (or unpaid): the money goes back outside the gateway
+            rr.refund_reference = "manual"
+    rr.status = new_status
+    if note:
+        rr.seller_note = note
+    rr.save()
+    title, text = CUSTOMER_MESSAGES[new_status]
+    kind_label = "return" if rr.kind == "refund" else "replacement"
+    message = text.format(kind=kind_label, name=item.name)
+    if new_status == "completed" and rr.kind == "refund":
+        message += " Your refund was started." if rr.refund_reference != "manual" else " The seller will send your refund directly."
+    notify(rr.user, "return", title, message, "/returns")
+    return rr

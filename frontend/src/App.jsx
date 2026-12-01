@@ -26,6 +26,8 @@ import AdminSupport from "./pages/admin/Support.jsx";
 import AdminSupportTicket from "./pages/admin/SupportTicket.jsx";
 import AdminStaff from "./pages/admin/Staff.jsx";
 import AdminDelivery from "./pages/admin/Delivery.jsx";
+import AdminReviews from "./pages/admin/Reviews.jsx";
+import AdminServiceAreas from "./pages/admin/ServiceAreas.jsx";
 import DeliveryLayout from "./components/DeliveryLayout.jsx";
 import DeliveryDashboard from "./pages/delivery/Dashboard.jsx";
 import ShipmentRun from "./pages/delivery/ShipmentRun.jsx";
@@ -39,6 +41,10 @@ import Cart from "./pages/customer/Cart.jsx";
 import Checkout from "./pages/customer/Checkout.jsx";
 import Wishlist from "./pages/customer/Wishlist.jsx";
 import Orders from "./pages/customer/Orders.jsx";
+import Profile from "./pages/customer/Profile.jsx";
+import Returns from "./pages/customer/Returns.jsx";
+import SellerReturns from "./pages/seller/Returns.jsx";
+import AdminReturns from "./pages/admin/Returns.jsx";
 import Overview from "./pages/seller/Overview.jsx";
 import SellerProducts from "./pages/seller/Products.jsx";
 import SellerOrders from "./pages/seller/Orders.jsx";
@@ -68,6 +74,8 @@ export default function App() {
           <Route path="/checkout" element={<Checkout />} />
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/orders" element={<Orders />} />
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/returns" element={<Returns />} />
           <Route path="/orders/:id/track" element={<TrackOrder />} />
           <Route path="/support" element={<SupportPage />} />
         </Route>
@@ -79,6 +87,7 @@ export default function App() {
           <Route path="/seller/products" element={<SellerProducts />} />
           <Route path="/seller/orders" element={<SellerOrders />} />
           <Route path="/seller/deliveries" element={<SellerDeliveries />} />
+          <Route path="/seller/returns" element={<SellerReturns />} />
           <Route path="/seller/offers" element={<SellerOffers />} />
           <Route path="/seller/coupons" element={<SellerCoupons />} />
           <Route path="/seller/support" element={<SupportPage />} />
@@ -104,6 +113,9 @@ export default function App() {
           <Route path="/admin/support/:id" element={<AdminSupportTicket />} />
           <Route path="/admin/staff" element={<AdminStaff />} />
           <Route path="/admin/delivery" element={<AdminDelivery />} />
+          <Route path="/admin/returns" element={<AdminReturns />} />
+          <Route path="/admin/reviews" element={<AdminReviews />} />
+          <Route path="/admin/service-areas" element={<AdminServiceAreas />} />
         </Route>
       </Route>
 

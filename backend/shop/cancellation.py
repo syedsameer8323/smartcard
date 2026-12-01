@@ -6,7 +6,7 @@ from decimal import Decimal
 from django.db.models import F
 from django.utils import timezone
 
-from catalog.models import Product
+from catalog.models import Product, ProductVariant
 
 from .models import Coupon
 from .refunds import RefundError, item_net_shares, start_refund
@@ -71,15 +71,22 @@ def cancel_items(order, all_items, to_cancel, *, by, reason, note=""):
     Returns the total amount refunded (Decimal).
     """
     from .serializers import BusinessError
+    from .stock_alerts import schedule_back_in_stock
 
     now = timezone.now()
     paid = order.payment_status == "paid"
     shares = item_net_shares(order, all_items) if paid else {}
     refund_total = Decimal("0.00")
+    restocked = set()  # products that were sold out and now have stock again
 
     for item in to_cancel:
-        if item.product_id:
+        # An item that had an option whose option row was since deleted must not inflate the product total.
+        if item.product_id and (not item.variant_label or item.variant_id):
+            if not Product.objects.filter(pk=item.product_id, stock__gt=0).exists():
+                restocked.add(item.product_id)
             Product.objects.filter(pk=item.product_id).update(stock=F("stock") + item.quantity)
+            if item.variant_id:
+                ProductVariant.objects.filter(pk=item.variant_id).update(stock=F("stock") + item.quantity)
         item.status = "cancelled"
         item.cancelled_at = now
         item.cancelled_by = by
@@ -111,4 +118,6 @@ def cancel_items(order, all_items, to_cancel, *, by, reason, note=""):
     for item in to_cancel:
         item.save(update_fields=["status", "status_updated_at", "cancelled_at", "cancelled_by", "cancel_reason",
                                  "cancel_note", "refund_amount", "refund_reference"])
+    for product_id in restocked:
+        schedule_back_in_stock(product_id)
     return refund_total

@@ -3,8 +3,30 @@ from decimal import Decimal
 from django.utils import timezone
 from rest_framework import serializers
 
-from .models import Category, FestivalOffer, Product
+from .models import Category, FestivalOffer, Product, ProductImage, ProductVariant
 from .pricing import load_active_offers, price_info
+
+
+MAX_GALLERY = 6
+MAX_VARIANTS = 20
+
+
+class VariantSerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(required=False)
+    in_stock = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ProductVariant
+        fields = ("id", "label", "stock", "in_stock")
+
+    def get_in_stock(self, obj):
+        return obj.stock > 0
+
+    def validate_label(self, value):
+        value = " ".join(value.split())
+        if not value:
+            raise serializers.ValidationError("Give each option a name, e.g. 'M' or 'Red'.")
+        return value
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -24,13 +46,81 @@ class ProductSerializer(serializers.ModelSerializer):
     sale_price = serializers.SerializerMethodField()
     discount_percent = serializers.SerializerMethodField()
     offer = serializers.SerializerMethodField()
+    # Cover photo first, then the extra gallery photos. Sellers write the whole list through gallery_urls.
+    images = serializers.SerializerMethodField()
+    variants = VariantSerializer(many=True, required=False)
+    gallery_urls = serializers.ListField(child=serializers.URLField(max_length=500), required=False, write_only=True,
+                                         max_length=MAX_GALLERY)
 
     class Meta:
         model = Product
         fields = ("id", "name", "description", "price", "sale_price", "discount_percent", "offer", "stock",
-                  "image_url", "is_active", "category", "category_detail", "seller_name", "in_stock", "created_at",
-                  "admin_hidden", "admin_hidden_reason")
-        read_only_fields = ("id", "created_at", "admin_hidden", "admin_hidden_reason")
+                  "image_url", "images", "gallery_urls", "variants", "is_active", "category", "category_detail", "seller_name",
+                  "in_stock", "created_at", "admin_hidden", "admin_hidden_reason", "rating_avg", "rating_count")
+        read_only_fields = ("id", "created_at", "admin_hidden", "admin_hidden_reason", "rating_avg", "rating_count")
+
+    def get_images(self, obj):
+        urls = [obj.image_url] if obj.image_url else []
+        urls += [i.url for i in obj.images.all() if i.url not in urls]
+        return urls
+
+    def _save_gallery(self, product, urls):
+        product.images.all().delete()
+        extras = [u for n, u in enumerate(urls[1:], 1) if u != urls[0] and u not in urls[1:n]]
+        ProductImage.objects.bulk_create([ProductImage(product=product, url=u, sort_order=n) for n, u in enumerate(extras)])
+
+    def validate_variants(self, items):
+        if len(items) > MAX_VARIANTS:
+            raise serializers.ValidationError(f"You can add up to {MAX_VARIANTS} options.")
+        labels = [v["label"].lower() for v in items]
+        if len(set(labels)) != len(labels):
+            raise serializers.ValidationError("Each option name must be different.")
+        return items
+
+    def _save_variants(self, product, items):
+        """Make the product's options match `items`, then set Product.stock to their total."""
+        keep = []
+        existing = {v.id: v for v in product.variants.all()}
+        for n, row in enumerate(items):
+            v = existing.get(row.get("id"))
+            if v is None:
+                v = ProductVariant(product=product)
+            v.label, v.stock, v.sort_order = row["label"], row["stock"], n
+            v.save()
+            keep.append(v.id)
+        product.variants.exclude(id__in=keep).delete()
+        if items:
+            product.stock = sum(row["stock"] for row in items)
+            product.save(update_fields=["stock", "updated_at"])
+
+    def create(self, validated_data):
+        variants = validated_data.pop("variants", None)
+        urls = validated_data.pop("gallery_urls", None)
+        if urls is not None:
+            validated_data["image_url"] = urls[0] if urls else ""
+        product = super().create(validated_data)
+        if urls is not None:
+            self._save_gallery(product, urls)
+        if variants:
+            self._save_variants(product, variants)
+        return product
+
+    def update(self, instance, validated_data):
+        variants = validated_data.pop("variants", None)
+        was_in_stock = instance.stock > 0
+        urls = validated_data.pop("gallery_urls", None)
+        if urls is not None:
+            validated_data["image_url"] = urls[0] if urls else ""
+        product = super().update(instance, validated_data)
+        if urls is not None:
+            self._save_gallery(product, urls)
+        if variants is not None:
+            self._save_variants(product, variants)
+        if not was_in_stock and product.stock > 0:
+            from shop.stock_alerts import schedule_back_in_stock  # imported here: shop imports this module
+
+            schedule_back_in_stock(product.pk)
+        return product
 
     def get_in_stock(self, obj):
         return obj.stock > 0

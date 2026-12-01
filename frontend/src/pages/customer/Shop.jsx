@@ -76,7 +76,7 @@ export default function Shop() {
             <span className="sr-only">Sort by</span>
             <select className="sort-select" value={f.sort} onChange={(e) => update({ sort: e.target.value })} aria-label="Sort by">
               <option value="newest">Newest</option><option value="price_asc">Price: low to high</option>
-              <option value="price_desc">Price: high to low</option><option value="name">Name A–Z</option>
+              <option value="price_desc">Price: high to low</option><option value="rating">Top rated</option><option value="name">Name A–Z</option>
             </select>
           </label>
           <div className="view-toggle" role="group" aria-label="Layout">

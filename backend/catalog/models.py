@@ -45,6 +45,9 @@ class Product(models.Model):
     # Set by an admin to take a listing off the storefront; the seller cannot undo it.
     admin_hidden = models.BooleanField(default=False, db_index=True)
     admin_hidden_reason = models.CharField(max_length=300, blank=True)
+    # Denormalised from visible reviews (see shop/reviews.py) so lists can sort and filter by rating cheaply.
+    rating_avg = models.DecimalField(max_digits=3, decimal_places=2, default=Decimal("0.00"), db_index=True)
+    rating_count = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -56,6 +59,41 @@ class Product(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class ProductImage(models.Model):
+    """Extra gallery photos. Product.image_url stays the cover image, so older products keep working."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images")
+    url = models.URLField(max_length=500)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+
+    def __str__(self):
+        return f"{self.product_id}: {self.url[:40]}"
+
+
+class ProductVariant(models.Model):
+    """A size / colour / pack option with its own stock. Price is the same for every option.
+
+    Product.stock always equals the sum of its variants' stock (kept in sync by the code that
+    changes variant stock), so the stock filters, low-stock alerts and the assistant keep working.
+    """
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="variants")
+    label = models.CharField(max_length=60)
+    stock = models.PositiveIntegerField(default=0)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["sort_order", "id"]
+        constraints = [models.UniqueConstraint(fields=["product", "label"], name="uniq_variant_label_per_product")]
+
+    def __str__(self):
+        return f"{self.product_id}: {self.label}"
 
 
 class FestivalOffer(models.Model):

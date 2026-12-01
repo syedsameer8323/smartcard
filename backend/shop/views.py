@@ -15,13 +15,16 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from adminpanel.models import PlatformSetting
-from catalog.models import Product
+from catalog.models import Product, ProductVariant
 from catalog.pricing import load_active_offers, price_info
 from catalog.serializers import ProductSerializer
+from delivery.models import ServiceablePincode
+from delivery.pincode import check_pincode
 from users.audit import log_action
 from users.permissions import IsCustomer
 
 from .models import CartItem, Order, OrderItem, WishlistItem, Coupon, ShippingAddress, SellerNotification, PushSubscription
+from .notifications import notify
 from .serializers import (BusinessError, CartAddSerializer, CartItemSerializer, CartUpdateSerializer,
                           CheckoutSerializer, OrderSerializer, CouponSerializer, ShippingAddressSerializer,
                           SellerNotificationSerializer)
@@ -86,7 +89,7 @@ def cart_subtotal(user, rules=None):
 
 def cart_payload(user):
     rules = load_active_offers()
-    items = CartItem.objects.filter(user=user).select_related("product__category", "product__seller")
+    items = CartItem.objects.filter(user=user).select_related("product__category", "product__seller", "variant")
     subtotal = sum((price_info(i.product, rules)["sale_price"] * i.quantity for i in items), Decimal("0.00"))
     list_total = sum((i.product.price * i.quantity for i in items), Decimal("0.00"))
     return {"items": CartItemSerializer(items, many=True).data, "subtotal": f"{subtotal:.2f}",
@@ -107,13 +110,21 @@ class CartItemAddView(APIView):
         s = CartAddSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         product = get_object_or_404(Product.objects.storefront(), pk=s.validated_data["product_id"])
-        if product.stock < 1:
-            raise BusinessError("This product is out of stock.")
-        item, _ = CartItem.objects.get_or_create(user=request.user, product=product, defaults={"quantity": 0})
+        variant = None
+        if product.variants.exists():
+            if not s.validated_data.get("variant_id"):
+                raise BusinessError("Please choose an option first (for example size or colour).")
+            variant = ProductVariant.objects.filter(product=product, pk=s.validated_data["variant_id"]).first()
+            if variant is None:
+                raise BusinessError("That option isn't available.")
+        available = variant.stock if variant else product.stock
+        if available < 1:
+            raise BusinessError("This option is out of stock." if variant else "This product is out of stock.")
+        item, _ = CartItem.objects.get_or_create(user=request.user, product=product, variant=variant, defaults={"quantity": 0})
         wanted = item.quantity + s.validated_data["quantity"]
-        item.quantity = min(wanted, product.stock)
+        item.quantity = min(wanted, available)
         item.save()
-        msg = "Added to cart" if wanted <= product.stock else f"Only {product.stock} available. Cart updated."
+        msg = "Added to cart" if wanted <= available else f"Only {available} available. Cart updated."
         return Response({"message": msg, "cart": cart_payload(request.user)})
 
 
@@ -121,11 +132,12 @@ class CartItemDetailView(APIView):
     permission_classes = [IsCustomer]
 
     def patch(self, request, pk):
-        item = get_object_or_404(CartItem.objects.select_related("product"), pk=pk, user=request.user)
+        item = get_object_or_404(CartItem.objects.select_related("product", "variant"), pk=pk, user=request.user)
         s = CartUpdateSerializer(data=request.data)
         s.is_valid(raise_exception=True)
-        if s.validated_data["quantity"] > item.product.stock:
-            raise BusinessError(f"Only {item.product.stock} available.")
+        available = item.variant.stock if item.variant_id else item.product.stock
+        if s.validated_data["quantity"] > available:
+            raise BusinessError(f"Only {available} available.")
         item.quantity = s.validated_data["quantity"]
         item.save()
         return Response({"cart": cart_payload(request.user)})
@@ -164,7 +176,7 @@ class OrderListCreateView(APIView):
     permission_classes = [IsCustomer]
 
     def get(self, request):
-        orders = Order.objects.filter(user=request.user).prefetch_related("items")
+        orders = Order.objects.filter(user=request.user).prefetch_related("items__returns")
         return Response(OrderSerializer(orders, many=True).data)
 
     @transaction.atomic
@@ -173,20 +185,34 @@ class OrderListCreateView(APIView):
         s.is_valid(raise_exception=True)
         data = dict(s.validated_data)
         coupon_code = data.pop("coupon_code", "")
-        cart = list(CartItem.objects.filter(user=request.user).select_related("product"))
+        cart = list(CartItem.objects.filter(user=request.user).select_related("product", "variant"))
         if not cart:
             raise BusinessError("Your cart is empty.")
+        # PIN serviceability only applies once an admin has set up delivery areas.
+        if ServiceablePincode.objects.filter(is_active=True).exists():
+            area = check_pincode(data.get("postal_code"))
+            if not area["serviceable"]:
+                raise BusinessError(area["message"] if area["valid"] else "Enter a valid 6-digit PIN code to check delivery.")
+            if data.get("payment_method") == "cod" and not area["cod_available"]:
+                raise BusinessError("Cash on delivery is not available for this PIN code. Please choose online payment.")
         products = {p.id: p for p in Product.objects.select_for_update().filter(id__in=[c.product_id for c in cart])}
         rules = load_active_offers()
         pricing = {c.product_id: price_info(products[c.product_id], rules) for c in cart}
         subtotal = Decimal("0.00")
         sellable = set(Product.objects.storefront().filter(id__in=list(products)).values_list("id", flat=True))
+        variants = {v.id: v for v in ProductVariant.objects.select_for_update().filter(id__in=[c.variant_id for c in cart if c.variant_id])}
+        with_options = set(ProductVariant.objects.filter(product_id__in=list(products)).values_list("product_id", flat=True))
         for c in cart:
             p = products[c.product_id]
             if not p.is_active or p.id not in sellable:
                 raise BusinessError(f"'{p.name}' is no longer available. Please remove it from your cart.")
-            if p.stock < c.quantity:
-                raise BusinessError(f"Only {p.stock} of '{p.name}' left in stock. Please update your cart.")
+            if p.id in with_options and not c.variant_id:
+                raise BusinessError(f"'{p.name}' now comes in options. Please remove it from your cart and choose one.")
+            v = variants.get(c.variant_id) if c.variant_id else None
+            label = f"{p.name} ({v.label})" if v else p.name
+            left = v.stock if v else p.stock
+            if left < c.quantity:
+                raise BusinessError(f"Only {left} of '{label}' left in stock. Please update your cart.")
             subtotal += pricing[c.product_id]["sale_price"] * c.quantity
         coupon, discount = coupon_discount(coupon_code, subtotal, request.user, rules) if coupon_code else (None, Decimal("0.00"))
         shipping_fee = PlatformSetting.load().shipping_for(max(Decimal("0.00"), subtotal - discount))
@@ -204,17 +230,22 @@ class OrderListCreateView(APIView):
         for c in cart:
             p = products[c.product_id]
             info = pricing[c.product_id]
-            OrderItem.objects.create(order=order, product=p, seller=p.seller, name=p.name, image_url=p.image_url,
+            v = variants.get(c.variant_id) if c.variant_id else None
+            OrderItem.objects.create(order=order, product=p, seller=p.seller, name=(f"{p.name} ({v.label})" if v else p.name)[:160],
+                                     variant=v, variant_label=v.label if v else "", image_url=p.image_url,
                                      price=info["sale_price"], quantity=c.quantity,
                                      list_price=info["list_price"] if info["rule"] else None,
                                      offer_name=info["rule"].name if info["rule"] else "")
             Product.objects.filter(pk=p.pk).update(stock=F("stock") - c.quantity)
+            if v:
+                ProductVariant.objects.filter(pk=v.pk).update(stock=F("stock") - c.quantity)
             if p.stock - c.quantity <= 5:
                 SellerNotification.objects.create(seller_id=p.seller_id, order=order, title="Low stock alert",
                     message=f"{p.name} has {p.stock - c.quantity} unit(s) remaining after order {order.code}.")
         CartItem.objects.filter(user=request.user).delete()
         order = Order.objects.prefetch_related("items").get(pk=order.pk)
         notify_sellers(order, "New order received", f"Order {order.code} includes new item(s).")
+        notify(request.user, "order", "Order placed", f"Your order {order.code} was placed successfully.", "/orders")
 
         # Schedule the customer order confirmation after the transaction commits.
         customer_email = order.email or getattr(order.user, "email", "")
@@ -245,7 +276,7 @@ class OrderDetailView(APIView):
     permission_classes = [IsCustomer]
 
     def get(self, request, pk):
-        order = get_object_or_404(Order.objects.prefetch_related("items"), pk=pk, user=request.user)
+        order = get_object_or_404(Order.objects.prefetch_related("items__returns"), pk=pk, user=request.user)
         return Response(OrderSerializer(order).data)
 
 

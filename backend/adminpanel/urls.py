@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import catalog_views, finance_views, marketing_views, order_views, staff_views, support_views, views
+from . import catalog_views, finance_views, marketing_views, order_views, return_views, review_views, staff_views, support_views, views
 
 urlpatterns = [
     # dashboard, users, sellers, audit log
@@ -17,6 +17,15 @@ urlpatterns = [
     path("admin/products/<int:pk>/", catalog_views.AdminProductDeleteView.as_view()),
     path("admin/categories/", catalog_views.AdminCategoryListCreateView.as_view()),
     path("admin/categories/<int:pk>/", catalog_views.AdminCategoryDetailView.as_view()),
+    path("admin/returns/", return_views.AdminReturnListView.as_view()),
+    path("admin/returns/<int:pk>/<str:action>/", return_views.AdminReturnActionView.as_view()),
+    # reviews and delivery areas
+    path("admin/reviews/", review_views.AdminReviewListView.as_view()),
+    path("admin/reviews/<int:pk>/moderate/", review_views.AdminReviewModerateView.as_view()),
+    path("admin/reviews/<int:pk>/", review_views.AdminReviewDeleteView.as_view()),
+    path("admin/service-areas/", review_views.AdminServiceAreaListView.as_view()),
+    path("admin/service-areas/add/", review_views.AdminServiceAreaCreateView.as_view()),
+    path("admin/service-areas/<int:pk>/", review_views.AdminServiceAreaDetailView.as_view()),
     # orders and payments
     path("admin/orders/", order_views.AdminOrderListView.as_view()),
     path("admin/orders/<int:pk>/", order_views.AdminOrderDetailView.as_view()),

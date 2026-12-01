@@ -9,7 +9,8 @@ import {
   StatusBadge,
 } from "../../components/ui.jsx";
 import Icon from "../../components/Icon.jsx";
-import { ordersApi } from "../../services/shop.js";
+import ReturnAction from "../../components/ReturnAction.jsx";
+import { downloadInvoice, ordersApi } from "../../services/shop.js";
 import { useAsync } from "../../utils/hooks.js";
 import { money, shortDate } from "../../utils/format.js";
 import { CUSTOMER_CANCEL_REASONS } from "../../utils/cancel.js";
@@ -332,6 +333,10 @@ export default function Orders() {
                       </div>
 
                       <StatusBadge status={item.status} />
+                      {item.status === "delivered" && item.product && (
+                        <Link to={`/product/${item.product}#reviews`} className="rate-link">★ Rate this</Link>
+                      )}
+                      <ReturnAction item={item} onChanged={reload} />
                     </div>
 
                     <ItemTracker item={item} orderCreatedAt={o.created_at} />
@@ -379,6 +384,11 @@ export default function Orders() {
                 </div>
 
                 <div className="order-actions">
+                  {o.items?.some((i) => i.status !== "cancelled") && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadInvoice(o.id, o.code).catch((e) => toast.error(parseApiError(e).message || "Couldn't download the invoice"))}>
+                      Invoice (PDF)
+                    </button>
+                  )}
                   {o.items?.some((i) => ["shipped", "out_for_delivery"].includes(i.status)) && (
                     <Link to={`/orders/${o.id}/track`} className="btn btn-primary btn-sm">
                       📍 Track on map

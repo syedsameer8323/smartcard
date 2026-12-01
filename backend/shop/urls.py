@@ -1,7 +1,7 @@
 from django.urls import path
 from rest_framework.routers import SimpleRouter
 
-from . import seller_views, views
+from . import invoice, notifications, return_views, review_views, seller_views, stock_alerts, views
 
 router = SimpleRouter()
 router.register("seller/coupons", views.CouponManagementViewSet, basename="seller-coupons")
@@ -15,6 +15,17 @@ urlpatterns = [
     path("orders/", views.OrderListCreateView.as_view()),
     path("orders/<int:pk>/", views.OrderDetailView.as_view()),
     path("orders/<int:pk>/cancel/", views.CustomerOrderCancelView.as_view()),
+    path("orders/<int:pk>/invoice/", invoice.InvoiceView.as_view()),
+    path("orders/items/<int:item_id>/return/", return_views.CustomerReturnCreateView.as_view()),
+    path("returns/", return_views.CustomerReturnListView.as_view()),
+    path("returns/<int:pk>/cancel/", return_views.CustomerReturnCancelView.as_view()),
+    path("seller/returns/", return_views.SellerReturnListView.as_view()),
+    path("seller/returns/<int:pk>/<str:action>/", return_views.SellerReturnActionView.as_view()),
+    path("notifications/", notifications.NotificationListView.as_view()),
+    path("notifications/read/", notifications.NotificationReadView.as_view()),
+    path("products/<int:product_id>/notify-me/", stock_alerts.StockAlertView.as_view()),
+    path("products/<int:product_id>/reviews/", review_views.ReviewListView.as_view()),
+    path("products/<int:product_id>/reviews/mine/", review_views.MyReviewView.as_view()),
     path("coupons/apply/", views.CouponApplyView.as_view()),
     path("shipping-addresses/", views.ShippingAddressListCreateView.as_view()),
     path("shipping-addresses/<int:pk>/", views.ShippingAddressDetailView.as_view()),

@@ -1,7 +1,7 @@
 from django.conf import settings
 from django.db import models
 import hashlib
-from catalog.models import Product
+from catalog.models import Product, ProductVariant
 
 
 class CartItem(models.Model):
@@ -11,6 +11,8 @@ class CartItem(models.Model):
         related_name="cart_items",
     )
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
+    # Which size / colour was chosen (null for products without options).
+    variant = models.ForeignKey(ProductVariant, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
     quantity = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -18,8 +20,13 @@ class CartItem(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=["user", "product"],
-                name="uniq_cart_user_product",
-            )
+                condition=models.Q(variant__isnull=True),
+                name="uniq_cart_user_product_novariant",
+            ),
+            models.UniqueConstraint(
+                fields=["user", "product", "variant"],
+                name="uniq_cart_user_product_variant",
+            ),
         ]
         ordering = ["-updated_at"]
 
@@ -141,6 +148,9 @@ class OrderItem(models.Model):
 
     # Product snapshots preserve order history.
     name = models.CharField(max_length=160)
+    # The chosen option, copied so the order still reads correctly if the seller later edits or removes it.
+    variant = models.ForeignKey(ProductVariant, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    variant_label = models.CharField(max_length=60, blank=True)
     image_url = models.URLField(max_length=500, blank=True)
     price = models.DecimalField(max_digits=10, decimal_places=2)
     quantity = models.PositiveIntegerField()
@@ -341,4 +351,112 @@ class OrderEmailNotification(models.Model):
                 fields=["order", "event", "recipient_email"],
                 name="uniq_order_email_event_recipient",
             )
-        ]        
+        ]
+
+
+class Review(models.Model):
+    """A customer's rating of a product. Only people who received the product can write one."""
+
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="reviews")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reviews")
+    # The delivered purchase that earned the right to review (kept for the "Verified purchase" badge).
+    order_item = models.ForeignKey(OrderItem, null=True, blank=True, on_delete=models.SET_NULL, related_name="reviews")
+    rating = models.PositiveSmallIntegerField()
+    title = models.CharField(max_length=100, blank=True)
+    body = models.TextField(max_length=2000, blank=True)
+    # Set by an admin from the moderation queue; hidden reviews never show or count towards the rating.
+    is_hidden = models.BooleanField(default=False, db_index=True)
+    hidden_reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "product"], name="uniq_review_user_product"),
+            models.CheckConstraint(condition=models.Q(rating__gte=1, rating__lte=5), name="review_rating_1_to_5"),
+        ]
+        indexes = [models.Index(fields=["product", "is_hidden", "-created_at"], name="review_product_visible_idx")]
+
+    def __str__(self):
+        return f"{self.rating}★ on product {self.product_id} by user {self.user_id}"
+
+
+class CustomerNotification(models.Model):
+    """In-app notification for a customer (order updates, returns, back-in-stock)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="notifications")
+    kind = models.CharField(max_length=20, default="info")  # order | return | stock | info
+    title = models.CharField(max_length=160)
+    message = models.CharField(max_length=500, blank=True)
+    link = models.CharField(max_length=200, blank=True)  # in-app path, e.g. /orders
+    is_read = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["user", "is_read", "-created_at"], name="custnotif_user_read_idx")]
+
+
+class StockAlert(models.Model):
+    """'Tell me when this is back in stock.' Cleared once the customer has been told."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="stock_alerts")
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="stock_alerts")
+    created_at = models.DateTimeField(auto_now_add=True)
+    notified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "product"], name="uniq_stock_alert_user_product")]
+
+
+class ReturnRequest(models.Model):
+    """A customer's request to return a delivered item for a refund, or to get a replacement."""
+
+    class Kind(models.TextChoices):
+        REFUND = "refund", "Return for refund"
+        REPLACEMENT = "replacement", "Replacement"
+
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Requested"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        RECEIVED = "received", "Item received"
+        COMPLETED = "completed", "Completed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    class Reason(models.TextChoices):
+        DAMAGED = "damaged", "Arrived damaged"
+        DEFECTIVE = "defective", "Not working / defective"
+        WRONG_ITEM = "wrong_item", "Wrong item received"
+        NOT_AS_DESCRIBED = "not_as_described", "Not as described"
+        NO_LONGER_NEEDED = "no_longer_needed", "No longer needed"
+        OTHER = "other", "Other"
+
+    # Requests in these states keep the item locked: the customer cannot file another one for it.
+    OPEN_STATES = ("requested", "approved", "received")
+
+    order_item = models.ForeignKey(OrderItem, on_delete=models.CASCADE, related_name="returns")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="return_requests")
+    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.REFUND)
+    reason = models.CharField(max_length=20, choices=Reason.choices)
+    note = models.CharField(max_length=500, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.REQUESTED, db_index=True)
+    seller_note = models.CharField(max_length=500, blank=True)
+    refund_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    refund_reference = models.CharField(max_length=120, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["order_item"],
+                condition=models.Q(status__in=["requested", "approved", "received"]),
+                name="one_open_return_per_item",
+            )
+        ]
+
+    def __str__(self):
+        return f"Return #{self.pk} ({self.kind}, {self.status})"

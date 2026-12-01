@@ -27,10 +27,20 @@ class BusinessError(APIException):
 class CartItemSerializer(serializers.ModelSerializer):
     product = ProductSerializer(read_only=True)
     line_total = serializers.SerializerMethodField()
+    variant = serializers.SerializerMethodField()
+    # How many of this exact option can be bought (the option's stock, or the product's when it has none).
+    available = serializers.SerializerMethodField()
 
     class Meta:
         model = CartItem
-        fields = ("id", "quantity", "product", "line_total")
+        fields = ("id", "quantity", "product", "variant", "available", "line_total")
+
+    def get_variant(self, obj):
+        v = obj.variant
+        return {"id": v.id, "label": v.label, "stock": v.stock} if v else None
+
+    def get_available(self, obj):
+        return obj.variant.stock if obj.variant_id else obj.product.stock
 
     def get_line_total(self, obj):
         # Festival offers are loaded once per request and cached on the root serializer.
@@ -42,6 +52,7 @@ class CartItemSerializer(serializers.ModelSerializer):
 
 class CartAddSerializer(serializers.Serializer):
     product_id = serializers.IntegerField()
+    variant_id = serializers.IntegerField(required=False, allow_null=True)
     quantity = serializers.IntegerField(
         min_value=1,
         max_value=99,
@@ -55,6 +66,7 @@ class CartUpdateSerializer(serializers.Serializer):
 
 class OrderItemSerializer(serializers.ModelSerializer):
     line_total = serializers.SerializerMethodField()
+    return_info = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
@@ -62,12 +74,14 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "id",
             "product",
             "name",
+            "variant_label",
             "image_url",
             "price",
             "list_price",
             "offer_name",
             "quantity",
             "line_total",
+            "return_info",
             "status",
             "status_updated_at",
             "confirmed_at",
@@ -84,6 +98,14 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     def get_line_total(self, obj):
         return f"{obj.line_total:.2f}"
+
+    def get_return_info(self, obj):
+        from .returns import return_info, return_window_days
+
+        root = self.root
+        if not hasattr(root, "_return_window"):
+            root._return_window = return_window_days()
+        return return_info(obj, root._return_window, list(obj.returns.all()))
 
 
 class OrderSerializer(serializers.ModelSerializer):

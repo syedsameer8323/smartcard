@@ -117,3 +117,26 @@ class LocationPing(models.Model):
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["shipment", "-created_at"], name="delivery_ping_ship_time_idx")]
+
+
+class ServiceablePincode(models.Model):
+    """A PIN code the marketplace delivers to, with its usual delivery time.
+
+    While NO active rows exist the whole country counts as serviceable with the default
+    estimate (see delivery/pincode.py), so the feature is harmless until an admin sets it up.
+    """
+
+    pincode = models.CharField(max_length=6, unique=True)
+    city = models.CharField(max_length=100, blank=True)
+    state = models.CharField(max_length=100, blank=True)
+    min_days = models.PositiveSmallIntegerField(default=2)
+    max_days = models.PositiveSmallIntegerField(default=4)
+    cod_available = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["pincode"]
+
+    def __str__(self):
+        return f"{self.pincode} {self.city}".strip()

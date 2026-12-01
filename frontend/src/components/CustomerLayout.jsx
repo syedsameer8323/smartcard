@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
+import NotificationBell from "./NotificationBell.jsx";
 import Logo from "./Logo.jsx";
 import AnnouncementBar from "./AnnouncementBar.jsx";
 import Footer from "./Footer.jsx";
@@ -63,6 +64,7 @@ export default function CustomerLayout() {
             </button>
             <div className="hdr-actions">
               <ThemeToggle />
+              <NotificationBell />
               <Link to="/wishlist" className="icon-btn badge-wrap hide-sm" aria-label={`Wishlist, ${wishlist.length} saved`}>
                 <Icon name="heart" />{wishlist.length > 0 && <span className="count">{wishlist.length}</span>}
               </Link>
@@ -74,7 +76,9 @@ export default function CustomerLayout() {
                 {menu && (
                   <div className="umenu" role="menu">
                     <div className="umenu-head"><span className="avatar sm" aria-hidden="true">{initials}</span><div><b>{user.name}</b><small>{user.email}</small></div></div>
+                    <Link to="/profile" role="menuitem"><Icon name="user" size={16} />My profile</Link>
                     <Link to="/orders" role="menuitem"><Icon name="list" size={16} />My orders</Link>
+                    <Link to="/returns" role="menuitem"><Icon name="box" size={16} />Returns</Link>
                     <Link to="/support" role="menuitem"><Icon name="shield" size={16} />Help &amp; support</Link>
                     <Link to="/wishlist" role="menuitem"><Icon name="heart" size={16} />Wishlist</Link>
                     <Link to="/cart" role="menuitem"><Icon name="cart" size={16} />Cart</Link>

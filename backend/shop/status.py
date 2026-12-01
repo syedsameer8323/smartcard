@@ -7,6 +7,7 @@ between statuses should go through here so the rules cannot drift apart.
 from django.utils import timezone
 
 from .email_notifications import schedule_order_notification
+from .notifications import notify
 
 # Allowed manual moves for a seller. Delivery partners drive the last two steps
 # (shipped -> out_for_delivery -> delivered) through the delivery app.
@@ -34,6 +35,15 @@ EMAIL_EVENTS = {
     "out_for_delivery": "out_for_delivery",
     "delivered": "order_delivered",
     "cancelled": "order_cancelled",
+}
+
+# In-app wording for each order-level status change.
+APP_MESSAGES = {
+    "confirmed": ("Order confirmed", "Your order {code} was confirmed by the seller."),
+    "shipped": ("Order shipped", "Your order {code} is on its way."),
+    "out_for_delivery": ("Out for delivery", "Your order {code} is out for delivery. Track it on the map."),
+    "delivered": ("Order delivered", "Your order {code} was delivered. How was it? You can rate the items."),
+    "cancelled": ("Order cancelled", "Your order {code} was cancelled."),
 }
 
 STATUS_PRIORITY = ["pending", "confirmed", "processing", "shipped", "out_for_delivery", "delivered"]
@@ -87,6 +97,9 @@ def set_item_status(item, new_status, *, now=None):
 def notify_customer_if_status_changed(order, old_status):
     new_status = get_order_status(order)
     if new_status != old_status:
+        text = APP_MESSAGES.get(new_status)
+        if text:
+            notify(order.user, "order", text[0], text[1].format(code=order.code), "/orders")
         event = EMAIL_EVENTS.get(new_status)
         if event:
             schedule_order_notification(

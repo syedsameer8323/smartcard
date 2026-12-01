@@ -35,8 +35,8 @@ export function ShopProvider({ children }) {
     catch (err) { toast.error(parseApiError(err).message); return false; }
   }, [toast]);
 
-  const addToCart = useCallback((id, qty = 1) =>
-    run(() => cartApi.add(id, qty), (d) => { setCart(d.cart); toast.success(d.message); }), [run, toast]);
+  const addToCart = useCallback((id, qty = 1, variantId = null) =>
+    run(() => cartApi.add(id, qty, variantId), (d) => { setCart(d.cart); toast.success(d.message); }), [run, toast]);
 
   const updateQty = useCallback((itemId, qty) =>
     run(() => cartApi.update(itemId, qty), (d) => setCart(d.cart)), [run]);

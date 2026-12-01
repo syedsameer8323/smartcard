@@ -6,6 +6,7 @@ from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
@@ -19,6 +20,7 @@ from users.models import Role, User
 from users.permissions import IsCustomer, IsDeliveryPartner, IsSeller
 
 from . import services
+from .pincode import check_pincode
 from .models import ACTIVE_STATUSES, DeliveryPartner, Shipment, ShipmentStatus, VehicleType
 from .serializers import customer_payload, partner_payload, partner_row, staff_payload
 
@@ -318,3 +320,18 @@ class AdminResetOtpView(APIView):
         s = services.reset_otp(pk)
         log_action(request, "delivery.otp_reset", s, order=s.order.code)
         return Response({"message": "A new delivery code was generated. The customer can see it in the app."})
+
+
+class PincodeCheckView(APIView):
+    """Public: can we deliver to this PIN, and roughly when would it arrive?"""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "pincode_check"
+
+    def get(self, request):
+        result = check_pincode(request.query_params.get("pin"))
+        for key in ("earliest", "latest"):
+            result[key] = result[key].isoformat() if result[key] else None
+        return Response(result)

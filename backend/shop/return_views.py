@@ -1,0 +1,95 @@
+"""Return / replacement endpoints for customers and sellers."""
+from rest_framework import serializers
+from rest_framework.generics import ListAPIView
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from users.permissions import IsCustomer, IsSeller
+
+from . import returns
+from .models import ReturnRequest
+
+
+class ReturnSerializer(serializers.ModelSerializer):
+    kind_label = serializers.CharField(source="get_kind_display", read_only=True)
+    reason_label = serializers.CharField(source="get_reason_display", read_only=True)
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+    item = serializers.SerializerMethodField()
+    order_id = serializers.IntegerField(source="order_item.order_id", read_only=True)
+    order_code = serializers.CharField(source="order_item.order.code", read_only=True)
+    customer_name = serializers.CharField(source="user.name", read_only=True)
+    seller_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ReturnRequest
+        fields = ("id", "kind", "kind_label", "reason", "reason_label", "note", "status", "status_label", "seller_note",
+                  "refund_amount", "refund_reference", "created_at", "updated_at", "item", "order_id", "order_code",
+                  "customer_name", "seller_name")
+        read_only_fields = fields
+
+    def get_item(self, obj):
+        i = obj.order_item
+        return {"id": i.id, "name": i.name, "image_url": i.image_url, "quantity": i.quantity, "price": f"{i.price:.2f}", "product": i.product_id}
+
+    def get_seller_name(self, obj):
+        s = obj.order_item.seller
+        return s.name if s else ""
+
+
+class SmallPage(PageNumberPagination):
+    page_size = 10
+    page_size_query_param = "page_size"
+    max_page_size = 50
+
+
+def _qs():
+    return ReturnRequest.objects.select_related("order_item__order", "order_item__seller", "user")
+
+
+class CustomerReturnCreateView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, item_id):
+        rr = returns.create_request(request.user, item_id, request.data.get("kind"), request.data.get("reason"), request.data.get("note"))
+        return Response({"message": "Request sent to the seller.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data}, status=201)
+
+
+class CustomerReturnListView(ListAPIView):
+    permission_classes = [IsCustomer]
+    serializer_class = ReturnSerializer
+    pagination_class = SmallPage
+
+    def get_queryset(self):
+        return _qs().filter(user=self.request.user)
+
+
+class CustomerReturnCancelView(APIView):
+    permission_classes = [IsCustomer]
+
+    def post(self, request, pk):
+        rr = returns.cancel_request(request.user, pk)
+        return Response({"message": "Request cancelled.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data})
+
+
+class SellerReturnListView(ListAPIView):
+    permission_classes = [IsSeller]
+    serializer_class = ReturnSerializer
+    pagination_class = SmallPage
+
+    def get_queryset(self):
+        qs = _qs().filter(order_item__seller=self.request.user)
+        status = self.request.query_params.get("status")
+        if status == "open":
+            qs = qs.filter(status__in=["requested", "approved", "received"])
+        elif status in ReturnRequest.Status.values:
+            qs = qs.filter(status=status)
+        return qs
+
+
+class SellerReturnActionView(APIView):
+    permission_classes = [IsSeller]
+
+    def post(self, request, pk, action):
+        rr = returns.apply_action(pk, action, request.data.get("note", ""), seller=request.user)
+        return Response({"message": "Updated.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data})

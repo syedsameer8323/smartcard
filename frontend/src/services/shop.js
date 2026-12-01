@@ -7,9 +7,47 @@ export const catalogApi = {
   activeOffers: () => api.get("/offers/active/"),
 };
 
+export const reviewsApi = {
+  list: (productId, params) => api.get(`/products/${productId}/reviews/`, { params }),
+  mine: (productId) => api.get(`/products/${productId}/reviews/mine/`),
+  save: (productId, body) => api.put(`/products/${productId}/reviews/mine/`, body),
+  remove: (productId) => api.delete(`/products/${productId}/reviews/mine/`),
+};
+
+export const pincodeApi = {
+  check: (pin) => api.get("/pincode/check/", { params: { pin } }),
+};
+
+export const returnsApi = {
+  request: (itemId, body) => api.post(`/orders/items/${itemId}/return/`, body),
+  list: (params) => api.get("/returns/", { params }),
+  cancel: (id) => api.post(`/returns/${id}/cancel/`),
+};
+
+export const notificationsApi = {
+  list: () => api.get("/notifications/"),
+  read: (body) => api.post("/notifications/read/", body),
+};
+
+export const stockAlertApi = {
+  get: (productId) => api.get(`/products/${productId}/notify-me/`),
+  subscribe: (productId) => api.put(`/products/${productId}/notify-me/`),
+  unsubscribe: (productId) => api.delete(`/products/${productId}/notify-me/`),
+};
+
+/** Download the invoice PDF for an order (needs the auth header, so it can't be a plain link). */
+export async function downloadInvoice(orderId, code) {
+  const { data } = await api.get(`/orders/${orderId}/invoice/`, { responseType: "blob" });
+  const url = URL.createObjectURL(data);
+  const a = document.createElement("a");
+  a.href = url; a.download = `invoice-${code || orderId}.pdf`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 export const cartApi = {
   get: () => api.get("/cart/"),
-  add: (product_id, quantity = 1) => api.post("/cart/items/", { product_id, quantity }),
+  add: (product_id, quantity = 1, variant_id = null) => api.post("/cart/items/", { product_id, quantity, ...(variant_id ? { variant_id } : {}) }),
   update: (id, quantity) => api.patch(`/cart/items/${id}/`, { quantity }),
   remove: (id) => api.delete(`/cart/items/${id}/`),
 };
@@ -63,6 +101,8 @@ export const sellerApi = {
   savePickup: (payload) => api.patch("/seller/pickup/", payload),
   shipments: () => api.get("/seller/shipments/"),
   assignShipment: (id, partner_id) => api.post(`/seller/shipments/${id}/assign/`, { partner_id }),
+  returns: (params) => api.get("/seller/returns/", { params }),
+  returnAction: (id, action, note) => api.post(`/seller/returns/${id}/${action}/`, { note }),
   coupons: () => api.get("/seller/coupons/"),
   createCoupon: (payload) => api.post("/seller/coupons/", payload),
   updateCoupon: (id, payload) => api.patch(`/seller/coupons/${id}/`, payload),

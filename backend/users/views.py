@@ -413,6 +413,43 @@ class MeView(APIView):
     def get(self, request):
         return Response({"user": UserSerializer(request.user).data})
 
+    def patch(self, request):
+        """Edit the signed-in person's own display name (email and role are not editable here)."""
+        name = " ".join(str(request.data.get("name", "")).split())
+        if len(name) < 2:
+            return Response({"message": "Please enter your name (at least 2 characters)."}, status=422)
+        if len(name) > 100:
+            return Response({"message": "Keep your name under 100 characters."}, status=422)
+        request.user.name = name
+        request.user.save(update_fields=["name"])
+        return Response({"user": UserSerializer(request.user).data, "message": "Profile updated."})
+
+
+class ChangePasswordView(APIView):
+    """Signed-in users change their password. Accounts created with Google have none yet, so they may set one."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_change"
+
+    def post(self, request):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        user = request.user
+        current = str(request.data.get("current_password", ""))
+        new = str(request.data.get("new_password", ""))
+        if user.has_usable_password() and not user.check_password(current):
+            return Response({"message": "Your current password is incorrect."}, status=422)
+        if user.has_usable_password() and current == new:
+            return Response({"message": "Choose a password different from your current one."}, status=422)
+        try:
+            validate_password(new, user)
+        except DjangoValidationError as exc:
+            return Response({"message": " ".join(exc.messages)}, status=422)
+        user.set_password(new)
+        user.save(update_fields=["password"])
+        return Response({"message": "Password changed. Other devices stay signed in until their session expires."})
+
 
 class LogoutView(APIView):
     """Blacklists the refresh token so it cannot mint new access tokens."""

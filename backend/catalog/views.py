@@ -54,12 +54,13 @@ class ProductListView(ListAPIView):
     authentication_classes = []
     serializer_class = ProductSerializer
     pagination_class = ProductPagination
-    SORTS = {"newest": "-created_at", "price_asc": "effective_price", "price_desc": "-effective_price", "name": "name"}
+    SORTS = {"newest": ("-created_at",), "price_asc": ("effective_price",), "price_desc": ("-effective_price",),
+             "name": ("name",), "rating": ("-rating_avg", "-rating_count")}
 
     def get_queryset(self):
         p = self.request.query_params
         rules = load_active_offers()
-        qs = annotate_effective_price(Product.objects.storefront().select_related("seller", "category"), rules)
+        qs = annotate_effective_price(Product.objects.storefront().select_related("seller", "category").prefetch_related("images", "variants"), rules)
         if q := p.get("q", "").strip():
             qs = qs.filter(Q(name__icontains=q) | Q(description__icontains=q))
         if category := p.get("category"):
@@ -69,18 +70,20 @@ class ProductListView(ListAPIView):
             qs = qs.filter(effective_price__gte=lo)
         if (hi := _decimal(p.get("max_price"))) is not None:
             qs = qs.filter(effective_price__lte=hi)
+        if (stars := _decimal(p.get("min_rating"))) is not None:
+            qs = qs.filter(rating_avg__gte=stars, rating_count__gt=0)
         if p.get("in_stock") == "true":
             qs = qs.filter(stock__gt=0)
         if p.get("offer") == "true":
             qs = qs.filter(on_offer_q(rules))
-        return qs.order_by(self.SORTS.get(p.get("sort"), "-created_at"), "id")
+        return qs.order_by(*self.SORTS.get(p.get("sort"), self.SORTS["newest"]), "id")
 
 
 class ProductDetailView(RetrieveAPIView):
     permission_classes = [AllowAny]
     authentication_classes = []
     serializer_class = ProductSerializer
-    queryset = Product.objects.storefront().select_related("seller", "category")
+    queryset = Product.objects.storefront().select_related("seller", "category").prefetch_related("images", "variants")
 
 
 class SellerProductViewSet(viewsets.ModelViewSet):
@@ -91,7 +94,7 @@ class SellerProductViewSet(viewsets.ModelViewSet):
     pagination_class = SellerPagination
 
     def get_queryset(self):
-        qs = Product.objects.filter(seller=self.request.user).select_related("seller", "category")
+        qs = Product.objects.filter(seller=self.request.user).select_related("seller", "category").prefetch_related("images", "variants")
         p = self.request.query_params
         if q := p.get("q", "").strip():
             qs = qs.filter(name__icontains=q)
