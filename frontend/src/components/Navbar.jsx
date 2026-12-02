@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext.jsx";
 import { ROLE_HOME } from "../routes/ProtectedRoute.jsx";
 import Logo from "./Logo.jsx";
 import ThemeToggle from "./ThemeToggle.jsx";
+import "../styles/landing.css";
 
 const LINKS = [["Home", "#home"], ["Collections", "#collections"], ["About", "#about"], ["Features", "#features"]];
 
@@ -36,6 +37,7 @@ export default function Navbar() {
                 </>
               ) : (
                 <>
+                  <Link className="pnav-sell" to="/register?as=seller" onClick={close}>Sell with us</Link>
                   <Link className="btn btn-outline btn-sm" to="/login" onClick={close}>Log in</Link>
                   <Link className="btn btn-primary btn-sm" to="/register" onClick={close}>Get started</Link>
                 </>

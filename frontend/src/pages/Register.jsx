@@ -1,17 +1,21 @@
 import { useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import AuthLayout from "../components/AuthLayout.jsx";
 import TextField from "../components/TextField.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import PasswordStrength from "../components/PasswordStrength.jsx";
 import Spinner from "../components/Spinner.jsx";
 import RecaptchaV2 from "../components/RecaptchaV2.jsx";
+import GoogleSignIn from "../components/GoogleSignIn.jsx";
+import "../styles/motion.css";
 import { useAuth } from "../context/AuthContext.jsx";
 import { parseApiError } from "../services/api.js";
 import { validateRegister } from "../utils/validation.js";
 
 export default function Register() {
-  const [form, setForm] = useState({ name: "", email: "", password: "", confirm_password: "", role: "customer", terms: false });
+  const [params] = useSearchParams();
+  // "Sell on SmartCart" links arrive here with ?as=seller
+  const [form, setForm] = useState({ name: "", email: "", password: "", confirm_password: "", role: params.get("as") === "seller" ? "seller" : "customer", terms: false });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -70,21 +74,23 @@ export default function Register() {
       footer={<>Already have an account? <Link to="/login">Login</Link></>}
     >
       {formError && <div className="alert alert-error" role="alert">{formError}</div>}
+      <div className="field">
+        <span className="label-like">I want to</span>
+        <div className="role-pick" role="radiogroup" aria-label="Account type">
+          {[["customer", "Shop", "Customer"], ["seller", "Sell", "Seller"]].map(([value, verb, label]) => (
+            <label key={value} className={`role-option ${form.role === value ? "active" : ""}`}>
+              <input type="radio" name="role" value={value} checked={form.role === value} onChange={set} />
+              <b>{verb}</b><small>{label}</small>
+            </label>
+          ))}
+        </div>
+        {errors.role && <p className="field-error">{errors.role}</p>}
+      </div>
+      <GoogleSignIn text="signup_with" intent={form.role} onError={setFormError} />
+      <div className="auth-divider"><span>or sign up with email</span></div>
       <form onSubmit={onSubmit} noValidate>
         <TextField id="name" label="Full Name" autoComplete="name" value={form.name} onChange={set} error={errors.name} />
         <TextField id="email" label="Email" type="email" autoComplete="email" value={form.email} onChange={set} error={errors.email} />
-        <div className="field">
-          <span className="label-like">I want to</span>
-          <div className="role-pick" role="radiogroup" aria-label="Account type">
-            {[["customer", "Shop", "Customer"], ["seller", "Sell", "Seller"]].map(([value, verb, label]) => (
-              <label key={value} className={`role-option ${form.role === value ? "active" : ""}`}>
-                <input type="radio" name="role" value={value} checked={form.role === value} onChange={set} />
-                <b>{verb}</b><small>{label}</small>
-              </label>
-            ))}
-          </div>
-          {errors.role && <p className="field-error">{errors.role}</p>}
-        </div>
         <PasswordInput id="password" label="Password" autoComplete="new-password" value={form.password} onChange={set} error={errors.password}>
           <PasswordStrength password={form.password} />
         </PasswordInput>

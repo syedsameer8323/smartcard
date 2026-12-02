@@ -2,7 +2,9 @@ import { Link } from "react-router-dom";
 import Navbar from "../components/Navbar.jsx";
 import Footer from "../components/Footer.jsx";
 import AnnouncementBar from "../components/AnnouncementBar.jsx";
-import HeroSection from "../components/HeroSection.jsx";
+import LandingHero from "../components/landing/LandingHero.jsx";
+import Marquee from "../components/landing/Marquee.jsx";
+import EntryPanels from "../components/landing/EntryPanels.jsx";
 import CategoryRail from "../components/CategoryRail.jsx";
 import TrustStrip from "../components/TrustStrip.jsx";
 import SectionHead from "../components/SectionHead.jsx";
@@ -22,6 +24,8 @@ export default function Landing() {
   const isCustomer = isAuthenticated && user?.role === "customer";
   const startTo = isAuthenticated ? (ROLE_HOME[user?.role] || "/dashboard") : "/register";
   const shopTo = isCustomer ? "/shop" : startTo;
+  // sellers get their own door, so a new seller never has to guess where to begin
+  const sellTo = isAuthenticated ? (user?.role === "seller" ? "/seller" : startTo) : "/register?as=seller";
 
   const cats = useCategoryShowcase();
   const offers = useAsync(() => catalogApi.activeOffers(), []);
@@ -35,12 +39,11 @@ export default function Landing() {
       <Navbar />
       <main className="landing-page">
         <div id="home" />
-        <HeroSection
-          eyebrow="Shopping, upgraded"
+        <LandingHero
           title={<>Good finds.<br /><span className="grad-text">Smarter choices.</span></>}
           text="Discover everyday essentials, thoughtful upgrades and new favourites — all in one place, shipped free and tracked end to end."
-          primary={{ label: isCustomer ? "Explore the store" : "Get started", to: shopTo }}
-          secondary={{ label: isAuthenticated ? "Go to dashboard" : "Log in", to: isAuthenticated ? startTo : "/login" }}
+          primary={{ label: isCustomer ? "Explore the store" : isAuthenticated ? "Go to dashboard" : "Start shopping", to: isAuthenticated ? startTo : "/register" }}
+          secondary={isAuthenticated ? null : { label: "Sell on SmartCart", to: "/register?as=seller" }}
           products={items}
           offer={offers.data?.offers?.[0]}
           facts={[
@@ -49,6 +52,9 @@ export default function Landing() {
             ["₹0", "shipping"],
           ]}
         />
+
+        <Marquee items={categories.map((c) => c.name)} />
+        <EntryPanels products={items} shopTo={isAuthenticated ? shopTo : "/register"} sellTo={sellTo} signedIn={isAuthenticated} />
 
         {categories.length > 0 && (
           <section className="sec" id="collections">

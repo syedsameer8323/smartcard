@@ -1,3 +1,4 @@
+import { setLastLogin } from "../utils/lastLogin.js";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import AuthLayout from "../components/AuthLayout.jsx";
@@ -45,6 +46,7 @@ export default function VerifyOTP() {
     setBusy(true);
     try {
       const user = await verifyLoginOTP({ challenge_id: challengeId, code, remember });
+      setLastLogin("email");
       toast.success(`Welcome back, ${user.name.split(" ")[0]}!`);
       navigate(destination || ROLE_HOME[user.role], { replace: true });
     } catch (err) {

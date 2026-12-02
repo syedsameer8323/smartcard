@@ -55,8 +55,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   // "Continue with Google": the backend verifies the Google ID token and returns JWTs directly (no OTP).
-  const googleLogin = useCallback(async ({ credential, remember = true }) => {
-    const { data } = await authApi.googleLogin(credential);
+  // A brand-new Google user is asked once whether they want to shop or sell: the first call then returns
+  // { needsRole: true } (nothing is saved) and the caller repeats it with intent "customer" or "seller".
+  const googleLogin = useCallback(async ({ credential, remember = true, intent }) => {
+    const { data } = await authApi.googleLogin(credential, intent);
+    if (data.needs_role) return { needsRole: true, name: data.name || "", email: data.email || "" };
     tokenStorage.set(data.access, data.refresh, remember);
     setUser(data.user);
     return { user: data.user, created: !!data.created };
