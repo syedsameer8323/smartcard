@@ -27,7 +27,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from .audit import client_ip
 from .captcha import verify_recaptcha
-from .models import LoginOTPChallenge, Role, User
+from .models import LoginOTPChallenge, Role, SellerProfile, SellerStatus, User
 from .serializers import (
     ForgotPasswordSerializer,
     LoginSerializer,
@@ -383,9 +383,18 @@ class GoogleLoginView(PublicThrottledView):
         created = False
 
         if user is None:
+            # A person's role belongs to their account, so existing accounts below simply sign in as what they
+            # already are. Only a brand-new Google user needs to say what they want to be, and only "customer" or
+            # "seller" are ever accepted (never admin or delivery).
+            intent = request.data.get("intent")
+            if intent not in ("customer", "seller"):
+                return Response({"needs_role": True, "email": email, "name": (claims.get("name") or "")[:150],
+                                 "message": "Tell us whether you want to shop or sell to finish creating your account."})
             name = (claims.get("name") or email.split("@")[0])[:150]
             # No password is ever set: the account is Google-only until the user uses "Forgot password".
-            user = User.objects.create_user(email=email, password=None, name=name, role=Role.CUSTOMER)
+            user = User.objects.create_user(email=email, password=None, name=name, role=intent)
+            if user.role == Role.SELLER:  # same starting point as email sign-up: pending until an admin approves
+                SellerProfile.objects.create(user=user, store_name=user.name, status=SellerStatus.PENDING)
             created = True
         elif not user.is_active:
             return Response(
