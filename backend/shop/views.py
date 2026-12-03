@@ -65,7 +65,7 @@ def notify_sellers(order, title, message):
         SellerNotification.objects.create(seller_id=seller_id, order=order, title=title, message=message)
         # Browser push is optional and only delivered when Web Push credentials and pywebpush are configured.
         vapid_private = os.environ.get("VAPID_PRIVATE_KEY")
-        vapid_email = os.environ.get("VAPID_CLAIMS_EMAIL", "mailto:support@smartcart.example")
+        vapid_email = os.environ.get("VAPID_CLAIMS_EMAIL", "mailto:smartcartapical@gmail.com")
         if vapid_private:
             try:
                 from pywebpush import webpush

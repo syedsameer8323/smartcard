@@ -110,6 +110,8 @@ export const authApi = {
     return api.post("/auth/me/avatar/", body, { timeout: 60000 });
   },
   removeAvatar: () => api.delete("/auth/me/avatar/"),
+  deletionPreview: () => api.get("/auth/me/delete/"),
+  deleteAccount: (body) => api.post("/auth/me/delete/", body),
   activity: (params) => api.get("/auth/activity/", { params }),
   exportActivity: (params) => api.get("/auth/activity/", { params, responseType: "blob" }),
   changePassword: (payload) => api.post("/auth/change-password/", payload),

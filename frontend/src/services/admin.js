@@ -9,6 +9,7 @@ export function errorText(error) {
 export const adminApi = {
   me: () => api.get("/admin/me/"),
   dashboard: () => api.get("/admin/dashboard/"),
+  analytics: (params) => api.get("/admin/analytics/", { params }),
   users: (params) => api.get("/admin/users/", { params }),
   setUserActive: (id, body) => api.post(`/admin/users/${id}/status/`, body),
   sellers: (params) => api.get("/admin/sellers/", { params }),

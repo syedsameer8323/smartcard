@@ -9,6 +9,7 @@ const Stat = ({ icon, label, value, hint, tone = "indigo" }) => (
   <div className="stat"><span className={`stat-icon ${tone}`}><Icon name={icon} /></span><div><small>{label}</small><b>{value}</b>{hint && <em>{hint}</em>}</div></div>
 );
 
+const DELETE_REASONS = { not_using: "No longer uses SmartCart", privacy: "Privacy concerns", alternative: "Found another service", emails: "Too many emails", other: "Something else" };
 const PAY = { paid: "Paid", pending: "Pending", failed: "Failed", cod_pending: "COD pending", cod_collected: "COD collected", refunded: "Refunded" };
 
 export default function Dashboard() {
@@ -66,6 +67,29 @@ export default function Dashboard() {
           )}
         </section>
       </div>
+
+      <section className="panel">
+        <div className="panel-head"><div><h3>Deleted accounts</h3><p className="muted small">People who deleted their own account. Their personal data is removed; only a masked email is kept here.</p></div></div>
+        {s.deleted_accounts.total === 0 ? <p className="muted">No accounts have been deleted.</p> : (
+          <>
+            <div className="dep-grid">
+              <span className="adm-chip">Last 30 days<b>{s.deleted_accounts.last_30_days}</b></span>
+              <span className="adm-chip">Customers<b>{s.deleted_accounts.by_role.customer}</b></span>
+              <span className="adm-chip">Sellers<b>{s.deleted_accounts.by_role.seller}</b></span>
+              <span className="adm-chip">Delivery partners<b>{s.deleted_accounts.by_role.delivery}</b></span>
+              <span className="adm-chip">All time<b>{s.deleted_accounts.total}</b></span>
+            </div>
+            <div className="table-wrap"><table className="table">
+              <thead><tr><th>Role</th><th>Email</th><th>Deleted</th><th>Reason</th><th>Removed / kept</th></tr></thead>
+              <tbody>{s.deleted_accounts.recent.map((d) => (
+                <tr key={d.id}><td style={{ textTransform: "capitalize" }}>{d.role === "delivery" ? "Delivery partner" : d.role}</td><td>{d.email}</td><td>{shortDate(d.deleted_at)}</td>
+                  <td>{DELETE_REASONS[d.reason] || "Not given"}</td>
+                  <td>{d.role === "seller" ? `${d.products_removed} product${d.products_removed === 1 ? "" : "s"} removed` : `${d.orders_kept} order${d.orders_kept === 1 ? "" : "s"} kept (anonymised)`}</td></tr>
+              ))}</tbody>
+            </table></div>
+          </>
+        )}
+      </section>
 
       <section className="panel">
         <div className="panel-head"><h3>Order items by status</h3></div>

@@ -22,3 +22,12 @@
 .activity-item small{display:block;color:var(--muted);margin-top:.15rem}
 .activity-when{margin-left:auto;text-align:right;white-space:nowrap;font-size:.78rem;color:var(--muted)}
 @media(max-width:600px){.activity-item{flex-wrap:wrap}.activity-when{margin-left:calc(36px + .85rem);text-align:left;white-space:normal;width:100%}}
+
+/* delete account */
+.danger-zone{border-color:color-mix(in srgb,var(--err) 40%,var(--line))}
+.danger-zone h3{color:var(--err)}
+.btn-danger-outline{color:var(--err);border-color:color-mix(in srgb,var(--err) 50%,var(--line))}
+.btn-danger-outline:hover{background:var(--err-bg);color:var(--err);border-color:var(--err)}
+.dz-list{margin:.4rem 0 .8rem;padding-left:1.2rem;display:grid;gap:.25rem}
+.dz-actions{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.8rem}
+.dep-grid{display:flex;gap:.5rem;flex-wrap:wrap;margin:.2rem 0 .8rem}

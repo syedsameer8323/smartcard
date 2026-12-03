@@ -7,6 +7,11 @@ from django.db import models
 from django.utils import timezone
 
 
+# Orders, return requests and payouts must outlive an account (sellers' accounting depends on them), so when a
+# person deletes their account those records move to this one inactive placeholder with all personal details removed.
+DELETED_USER_EMAIL = "deleted-user@smartcart.invalid"
+
+
 class Role(models.TextChoices):
     CUSTOMER = "customer", "Customer"
     SELLER = "seller", "Seller"
@@ -164,3 +169,22 @@ class UserActivity(models.Model):
 
     def __str__(self):
         return f"{self.user_id}: {self.action}"
+
+
+class DeletedAccount(models.Model):
+    """What admins can see after someone deletes their account. Deliberately minimal: no name, only a masked email."""
+
+    role = models.CharField(max_length=10, choices=Role.choices, db_index=True)
+    email_masked = models.CharField(max_length=120)
+    joined_at = models.DateTimeField(null=True, blank=True)
+    deleted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    reason = models.CharField(max_length=20, blank=True)       # one of deletion.REASONS
+    feedback = models.CharField(max_length=300, blank=True)    # optional free text from the person
+    orders_kept = models.PositiveIntegerField(default=0)       # orders kept (anonymised) for the sellers' records
+    products_removed = models.PositiveIntegerField(default=0)  # a seller's listings that were removed with the account
+
+    class Meta:
+        ordering = ["-deleted_at", "-id"]
+
+    def __str__(self):
+        return f"{self.role} {self.email_masked} deleted {self.deleted_at:%Y-%m-%d}"

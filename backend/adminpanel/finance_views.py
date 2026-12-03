@@ -16,6 +16,7 @@ from shop.models import Order, OrderItem, ReturnRequest
 from shop.notifications import notify_safely
 from shop.serializers import BusinessError
 from users.audit import log_action
+from users.deletion import real_users
 from users.models import Role, SellerProfile, User
 
 from .models import SellerPayout
@@ -191,7 +192,7 @@ def report_sellers(params):
 
 
 def report_users(params):
-    qs = User.objects.annotate(orders_count=Count("orders", distinct=True)).order_by("-created_at")
+    qs = real_users(User.objects.annotate(orders_count=Count("orders", distinct=True))).order_by("-created_at")
     header = ["Name", "Email", "Role", "Active", "Joined", "Orders"]
     return header, ((u.name, u.email, u.role, "yes" if u.is_active else "no", timezone_str(u.created_at), u.orders_count) for u in qs[:MAX_ROWS])
 

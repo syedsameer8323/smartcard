@@ -7,7 +7,7 @@
 //   action    optional button: { label, to } where `to` is an in-app route
 //   related   ids of follow-up questions suggested after the answer
 
-export const SUPPORT_EMAIL = "support@smartcart.example";
+export const SUPPORT_EMAIL = "smartcartapical@gmail.com";
 
 export const FAQS = [
   {

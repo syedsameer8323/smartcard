@@ -11,6 +11,7 @@ import "../styles/admin.css";
 // [path, icon, label, end?, superOnly?] : support staff only see the entries that are not super-only.
 const NAV = [
   ["/admin", "chart", "Dashboard", true],
+  ["/admin/analytics", "chart", "Analytics"],
   ["/admin/orders", "truck", "Orders"],
   ["/admin/delivery", "truck", "Delivery"],
   ["/admin/products", "box", "Products"],

@@ -32,6 +32,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from config.exports import export_response
 
 from .activity import record_activity
+from .deletion import REASONS, delete_account, deletion_blockers, removal_summary
 from .audit import client_ip
 from .captcha import verify_recaptcha
 from .models import LoginOTPChallenge, Role, User, UserActivity
@@ -502,6 +503,35 @@ class AvatarView(APIView):
             request.user.save(update_fields=["avatar_url", "updated_at"])
             record_activity(request.user, UserActivity.Kind.ACCOUNT, "profile.avatar", "Removed your profile photo", request)
         return Response({"user": UserSerializer(request.user).data, "message": "Profile photo removed."})
+
+
+class DeleteAccountView(APIView):
+    """GET: can I delete my account, and what will happen?  POST: delete it for good (customers, sellers, delivery partners)."""
+
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "password_change"
+
+    def get(self, request):
+        blockers = deletion_blockers(request.user)
+        return Response({
+            "can_delete": not blockers, "blockers": blockers,
+            "needs_password": request.user.has_usable_password(),
+            "removed": removal_summary(request.user),
+            "kept": ["Past orders stay on record for sellers' accounting, with your name, phone, address and email removed."],
+            "reasons": [{"value": k, "label": v} for k, v in REASONS.items()],
+        })
+
+    def post(self, request):
+        user = request.user
+        if str(request.data.get("confirm", "")).strip() != "DELETE":
+            return Response({"message": "Type DELETE to confirm."}, status=400)
+        if user.has_usable_password() and not user.check_password(str(request.data.get("password", ""))):
+            return Response({"message": "That password is not correct."}, status=400)
+        try:
+            delete_account(user, str(request.data.get("reason", "")), str(request.data.get("feedback", "")))
+        except ValueError as exc:
+            return Response({"message": "Your account can't be deleted yet.", "blockers": exc.args[0]}, status=409)
+        return Response({"message": "Your account and personal data have been deleted."})
 
 
 class ActivityPagination(PageNumberPagination):

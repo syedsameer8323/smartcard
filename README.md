@@ -84,7 +84,7 @@ In `backend/.env`, configure a VAPID key pair:
 ```env
 VAPID_PUBLIC_KEY=your_vapid_public_key
 VAPID_PRIVATE_KEY=your_vapid_private_key
-VAPID_CLAIMS_EMAIL=mailto:support@smartcart.example
+VAPID_CLAIMS_EMAIL=mailto:smartcartapical@gmail.com
 ```
 
 In `frontend/.env`, set the matching public key:

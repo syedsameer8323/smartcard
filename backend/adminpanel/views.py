@@ -19,7 +19,8 @@ from shop.models import Order, OrderItem
 from shop.notifications import notify_safely
 from shop.serializers import BusinessError
 from users.audit import log_action
-from users.models import AuditLog, Role, SellerProfile, SellerStatus, User
+from users.deletion import real_users
+from users.models import AuditLog, DeletedAccount, Role, SellerProfile, SellerStatus, User
 from .emails import notify_seller_status
 from .permissions import IsAnyAdmin, IsSuperAdmin
 
@@ -42,6 +43,19 @@ class AdminPagination(PageNumberPagination):
     max_page_size = 50
 
 
+def deleted_accounts_summary():
+    """Small panel for the dashboard: how many accounts people deleted, and the latest few (masked emails only)."""
+    since = timezone.now() - timedelta(days=30)
+    by_role = dict(DeletedAccount.objects.order_by().values_list("role").annotate(n=Count("id")))
+    return {
+        "total": sum(by_role.values()),
+        "last_30_days": DeletedAccount.objects.filter(deleted_at__gte=since).count(),
+        "by_role": {r.value: by_role.get(r.value, 0) for r in (Role.CUSTOMER, Role.SELLER, Role.DELIVERY)},
+        "recent": [{"id": d.id, "role": d.role, "email": d.email_masked, "deleted_at": d.deleted_at.isoformat(), "reason": d.reason,
+                    "orders_kept": d.orders_kept, "products_removed": d.products_removed} for d in DeletedAccount.objects.all()[:6]],
+    }
+
+
 class AdminDashboardView(APIView):
     permission_classes = [IsAnyAdmin]
 
@@ -50,7 +64,7 @@ class AdminDashboardView(APIView):
         start = today - timedelta(days=CHART_DAYS - 1)
         live = OrderItem.objects.exclude(status=OrderItem.Status.CANCELLED)
 
-        roles = dict(User.objects.order_by().values_list("role").annotate(n=Count("id")))
+        roles = dict(real_users().order_by().values_list("role").annotate(n=Count("id")))
         sellers = dict(SellerProfile.objects.order_by().values_list("status").annotate(n=Count("id")))
         item_status = dict(OrderItem.objects.order_by().values_list("status").annotate(n=Count("id")))
 
@@ -90,7 +104,7 @@ class AdminDashboardView(APIView):
                 "customers": roles.get(Role.CUSTOMER, 0),
                 "sellers": roles.get(Role.SELLER, 0),
                 "admins": roles.get(Role.ADMIN, 0),
-                "blocked": User.objects.filter(is_active=False).count(),
+                "blocked": real_users(User.objects.filter(is_active=False)).count(),
             },
             "sellers": {s.value: sellers.get(s.value, 0) for s in SellerStatus},
             "products": {
@@ -106,6 +120,7 @@ class AdminDashboardView(APIView):
                 "refunded": money(OrderItem.objects.aggregate(t=Sum("refund_amount"))["t"]),
                 "by_status": item_status,
             },
+            "deleted_accounts": deleted_accounts_summary(),
             "low_stock_threshold": LOW_STOCK,
             "chart": chart,
             "top_sellers": [
@@ -149,7 +164,7 @@ class AdminUserListView(generics.ListAPIView):
     pagination_class = AdminPagination
 
     def get_queryset(self):
-        qs = User.objects.select_related("seller_profile").annotate(orders_count=Count("orders", distinct=True))
+        qs = real_users(User.objects.select_related("seller_profile")).annotate(orders_count=Count("orders", distinct=True))
         p = self.request.query_params
         if p.get("role") in Role.values:
             qs = qs.filter(role=p["role"])

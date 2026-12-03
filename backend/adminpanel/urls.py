@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import catalog_views, finance_views, marketing_views, order_views, return_views, review_views, seller_finance_views, staff_views, support_views, views
+from . import analytics_views, catalog_views, finance_views, marketing_views, order_views, return_views, review_views, seller_finance_views, staff_views, support_views, views
 
 urlpatterns = [
     # dashboard, users, sellers, audit log
     path("admin/dashboard/", views.AdminDashboardView.as_view()),
+    path("admin/analytics/", analytics_views.AdminAnalyticsView.as_view()),
     path("admin/users/", views.AdminUserListView.as_view()),
     path("admin/users/<int:pk>/status/", views.AdminUserStatusView.as_view()),
     path("admin/sellers/", views.AdminSellerListView.as_view()),

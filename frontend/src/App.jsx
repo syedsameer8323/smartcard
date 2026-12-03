@@ -43,6 +43,7 @@ import Wishlist from "./pages/customer/Wishlist.jsx";
 import Orders from "./pages/customer/Orders.jsx";
 import Profile from "./pages/customer/Profile.jsx";
 import Activity from "./pages/Activity.jsx";
+import AdminAnalytics from "./pages/admin/Analytics.jsx";
 import Returns from "./pages/customer/Returns.jsx";
 import SellerReturns from "./pages/seller/Returns.jsx";
 import SellerEarnings from "./pages/seller/Earnings.jsx";
@@ -122,6 +123,7 @@ export default function App() {
           <Route path="/admin/returns" element={<AdminReturns />} />
           <Route path="/admin/reviews" element={<AdminReviews />} />
           <Route path="/admin/service-areas" element={<AdminServiceAreas />} />
+          <Route path="/admin/analytics" element={<AdminAnalytics />} />
           <Route path="/admin/activity" element={<Activity />} />
           <Route path="/admin/account" element={<Profile />} />
         </Route>

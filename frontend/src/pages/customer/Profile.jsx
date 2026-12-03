@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Avatar from "../../components/Avatar.jsx";
+import DeleteAccountPanel from "../../components/DeleteAccountPanel.jsx";
 import PasswordInput from "../../components/PasswordInput.jsx";
 import PasswordStrength from "../../components/PasswordStrength.jsx";
 import Spinner from "../../components/Spinner.jsx";
@@ -113,6 +114,7 @@ export default function Profile() {
           </form>
           <small className="muted">Signed up with Google and never set a password? Leave "Current password" empty to create one.</small>
         </section>
+        {user.role !== "admin" && <DeleteAccountPanel />}
       </div>
     </>
   );
