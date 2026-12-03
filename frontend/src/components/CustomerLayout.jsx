@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
+import Avatar, { AvatarFace } from "./Avatar.jsx";
 import NotificationBell from "./NotificationBell.jsx";
 import Logo from "./Logo.jsx";
 import AnnouncementBar from "./AnnouncementBar.jsx";
@@ -42,7 +43,6 @@ export default function CustomerLayout() {
     return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", keys); };
   }, []);
 
-  const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const wide = pathname === "/dashboard"; // the homepage lays out its own full-width sections
 
   return (
@@ -72,13 +72,14 @@ export default function CustomerLayout() {
                 <Icon name="cart" />{cart.count > 0 && <span className="count">{cart.count}</span>}
               </Link>
               <div className="user-menu" ref={ref}>
-                <button className="avatar" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu">{initials}</button>
+                <button className="avatar" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu} aria-label="Account menu"><AvatarFace user={user} /></button>
                 {menu && (
                   <div className="umenu" role="menu">
-                    <div className="umenu-head"><span className="avatar sm" aria-hidden="true">{initials}</span><div><b>{user.name}</b><small>{user.email}</small></div></div>
+                    <div className="umenu-head"><Avatar user={user} size="sm" /><div><b>{user.name}</b><small>{user.email}</small></div></div>
                     <Link to="/profile" role="menuitem"><Icon name="user" size={16} />My profile</Link>
                     <Link to="/orders" role="menuitem"><Icon name="list" size={16} />My orders</Link>
                     <Link to="/returns" role="menuitem"><Icon name="box" size={16} />Returns</Link>
+                    <Link to="/activity" role="menuitem"><Icon name="list" size={16} />Activity history</Link>
                     <Link to="/support" role="menuitem"><Icon name="shield" size={16} />Help &amp; support</Link>
                     <Link to="/wishlist" role="menuitem"><Icon name="heart" size={16} />Wishlist</Link>
                     <Link to="/cart" role="menuitem"><Icon name="cart" size={16} />Cart</Link>

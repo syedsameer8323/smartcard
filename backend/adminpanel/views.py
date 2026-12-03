@@ -16,6 +16,7 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 
 from catalog.models import Product
 from shop.models import Order, OrderItem
+from shop.notifications import notify_safely
 from shop.serializers import BusinessError
 from users.audit import log_action
 from users.models import AuditLog, Role, SellerProfile, SellerStatus, User
@@ -250,6 +251,14 @@ class AdminSellerListView(generics.ListAPIView):
         return qs.order_by("-created_at")
 
 
+SELLER_STATUS_TITLES = {
+    "approved": "Your seller account is approved",
+    "rejected": "Your seller application was not approved",
+    "suspended": "Your seller account is suspended",
+    "pending": "Your seller account is under review",
+}
+
+
 class AdminSellerDetailView(APIView):
     """Approve / reject / suspend a seller, or change their commission rate."""
 
@@ -291,6 +300,8 @@ class AdminSellerDetailView(APIView):
             log_action(request, action, profile, seller=profile.user.email, **changes)
             if "status" in changes:
                 transaction.on_commit(lambda: notify_seller_status(profile))
+                notify_safely(profile.user, "info", SELLER_STATUS_TITLES.get(profile.status, "Seller account updated"),
+                              profile.status_reason or "Open your seller workspace to see what changed.", "/seller")
         return Response(AdminSellerSerializer(seller_queryset().get(pk=profile.pk)).data)
 
 

@@ -42,6 +42,7 @@ import Checkout from "./pages/customer/Checkout.jsx";
 import Wishlist from "./pages/customer/Wishlist.jsx";
 import Orders from "./pages/customer/Orders.jsx";
 import Profile from "./pages/customer/Profile.jsx";
+import Activity from "./pages/Activity.jsx";
 import Returns from "./pages/customer/Returns.jsx";
 import SellerReturns from "./pages/seller/Returns.jsx";
 import SellerEarnings from "./pages/seller/Earnings.jsx";
@@ -76,6 +77,7 @@ export default function App() {
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/orders" element={<Orders />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/activity" element={<Activity />} />
           <Route path="/returns" element={<Returns />} />
           <Route path="/orders/:id/track" element={<TrackOrder />} />
           <Route path="/support" element={<SupportPage />} />
@@ -93,6 +95,8 @@ export default function App() {
           <Route path="/seller/offers" element={<SellerOffers />} />
           <Route path="/seller/coupons" element={<SellerCoupons />} />
           <Route path="/seller/support" element={<SupportPage />} />
+          <Route path="/seller/activity" element={<Activity />} />
+          <Route path="/seller/account" element={<Profile />} />
         </Route>
       </Route>
 
@@ -118,6 +122,8 @@ export default function App() {
           <Route path="/admin/returns" element={<AdminReturns />} />
           <Route path="/admin/reviews" element={<AdminReviews />} />
           <Route path="/admin/service-areas" element={<AdminServiceAreas />} />
+          <Route path="/admin/activity" element={<Activity />} />
+          <Route path="/admin/account" element={<Profile />} />
         </Route>
       </Route>
 
@@ -125,6 +131,8 @@ export default function App() {
         <Route element={<DeliveryLayout />}>
           <Route path="/delivery" element={<DeliveryDashboard />} />
           <Route path="/delivery/shipments/:id" element={<ShipmentRun />} />
+          <Route path="/delivery/activity" element={<Activity />} />
+          <Route path="/delivery/account" element={<Profile />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

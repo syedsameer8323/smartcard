@@ -5,6 +5,8 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from users.activity import record_activity
+from users.models import UserActivity
 from users.permissions import IsCustomer, IsSeller
 
 from . import returns
@@ -52,6 +54,7 @@ class CustomerReturnCreateView(APIView):
 
     def post(self, request, item_id):
         rr = returns.create_request(request.user, item_id, request.data.get("kind"), request.data.get("reason"), request.data.get("note"))
+        record_activity(request.user, UserActivity.Kind.ORDER, "return.requested", f"Asked for a {rr.get_kind_display().lower()}: {rr.order_item.name}", request)
         return Response({"message": "Request sent to the seller.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data}, status=201)
 
 

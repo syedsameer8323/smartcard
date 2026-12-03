@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
-import { notificationsApi } from "../services/shop.js";
+import { inboxApi } from "../services/shop.js";
 import "../styles/phase3b.css";
 
 const ago = (iso) => {
@@ -12,13 +12,13 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 };
 
-/** Bell in the customer header: unread count, latest notifications, polls once a minute. */
+/** Notification bell for every role: unread count, latest notifications, polls once a minute. */
 export default function NotificationBell() {
   const [data, setData] = useState({ unread: 0, results: [] });
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
   const navigate = useNavigate();
-  const load = useCallback(() => notificationsApi.list().then(({ data: d }) => setData(d)).catch(() => {}), []);
+  const load = useCallback(() => inboxApi.list().then(({ data: d }) => setData(d)).catch(() => {}), []);
 
   useEffect(() => {
     load();
@@ -34,10 +34,10 @@ export default function NotificationBell() {
   }, [open]);
 
   const toggle = () => { setOpen((o) => !o); if (!open) load(); };
-  const readAll = async () => { try { const { data: d } = await notificationsApi.read({ all: true }); setData((x) => ({ unread: d.unread, results: x.results.map((n) => ({ ...n, is_read: true })) })); } catch { /* ignore */ } };
+  const readAll = async () => { try { const { data: d } = await inboxApi.read({ all: true }); setData((x) => ({ unread: d.unread, results: x.results.map((n) => ({ ...n, is_read: true })) })); } catch { /* ignore */ } };
   const openOne = async (n) => {
     setOpen(false);
-    if (!n.is_read) { notificationsApi.read({ ids: [n.id] }).then(({ data: d }) => setData((x) => ({ unread: d.unread, results: x.results.map((m) => (m.id === n.id ? { ...m, is_read: true } : m)) }))).catch(() => {}); }
+    if (!n.is_read) { inboxApi.read({ ids: [n.id] }).then(({ data: d }) => setData((x) => ({ unread: d.unread, results: x.results.map((m) => (m.id === n.id ? { ...m, is_read: true } : m)) }))).catch(() => {}); }
     if (n.link) navigate(n.link);
   };
 

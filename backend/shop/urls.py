@@ -25,6 +25,8 @@ urlpatterns = [
     path("seller/returns/<int:pk>/<str:action>/", return_views.SellerReturnActionView.as_view()),
     path("notifications/", notifications.NotificationListView.as_view()),
     path("notifications/read/", notifications.NotificationReadView.as_view()),
+    path("inbox/", notifications.InboxListView.as_view()),
+    path("inbox/read/", notifications.InboxReadView.as_view()),
     path("products/<int:product_id>/notify-me/", stock_alerts.StockAlertView.as_view()),
     path("products/<int:product_id>/reviews/", review_views.ReviewListView.as_view()),
     path("products/<int:product_id>/reviews/mine/", review_views.MyReviewView.as_view()),

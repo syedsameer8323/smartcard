@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import ExportMenu from "../../components/ExportMenu.jsx";
 import { EmptyState, PageHeader, Pagination, Skeleton } from "../../components/ui.jsx";
 import { useToast } from "../../components/Toast.jsx";
 import { parseApiError } from "../../services/api.js";
@@ -22,7 +23,7 @@ export default function Earnings() {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [ppage, setPpage] = useState(1);
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState("");
 
   const range = (() => {
     if (preset === "all") return {};
@@ -39,16 +40,16 @@ export default function Earnings() {
   const p = summary.data?.period;
   const rows = items.data?.results || [];
 
-  const exportCsv = async () => {
-    setExporting(true);
-    try { const { data } = await sellerApi.exportEarnings(range); saveBlob(data, "my-earnings.csv"); }
-    catch (e) { toast.error(parseApiError(e).message || "Couldn't export"); } finally { setExporting(false); }
+  const exportAs = async (fmt) => {
+    setExporting(fmt);
+    try { const { data } = await sellerApi.exportEarnings({ ...range, file_format: fmt }); saveBlob(data, `my-earnings.${fmt}`); }
+    catch (e) { toast.error(parseApiError(e).message || "Couldn't export"); } finally { setExporting(""); }
   };
 
   return (
     <>
       <PageHeader title="Earnings" subtitle="What you've sold, what the marketplace keeps, and what you've been paid"
-        actions={<button className="btn btn-outline" onClick={exportCsv} disabled={exporting}>Export CSV</button>} />
+        actions={<ExportMenu label="Export" busy={exporting} onExport={exportAs} />} />
       {summary.error ? <EmptyState icon="alert" title="Couldn't load your earnings" text={summary.error} action={<button className="btn btn-primary" onClick={summary.reload}>Try again</button>} />
         : !a ? <div className="stat-grid">{[1, 2, 3, 4].map((i) => <Skeleton key={i} className="sk-stat" />)}</div>
         : (

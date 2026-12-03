@@ -48,6 +48,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.CUSTOMER, db_index=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
+    # Profile photo (a Cloudinary URL). Blank = show the person's initials instead.
+    avatar_url = models.URLField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -134,3 +136,31 @@ class AuditLog(models.Model):
 
     def __str__(self):
         return f"{self.action} by {self.actor_id} at {self.created_at:%Y-%m-%d %H:%M}"
+
+
+class UserActivity(models.Model):
+    """A person's own account history: sign-ins, security changes, orders, support. Shown to them on the Activity page.
+
+    Different from AuditLog, which is the admin-only record of sensitive staff actions.
+    """
+
+    class Kind(models.TextChoices):
+        SECURITY = "security", "Sign-in & security"
+        ACCOUNT = "account", "Profile & account"
+        ORDER = "order", "Orders & returns"
+        SUPPORT = "support", "Support"
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="activity")
+    kind = models.CharField(max_length=10, choices=Kind.choices, db_index=True)
+    action = models.CharField(max_length=40)  # short code, e.g. "login", "password.changed"
+    description = models.CharField(max_length=200)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    device = models.CharField(max_length=160, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["user", "-created_at"], name="users_activity_user_idx")]
+
+    def __str__(self):
+        return f"{self.user_id}: {self.action}"

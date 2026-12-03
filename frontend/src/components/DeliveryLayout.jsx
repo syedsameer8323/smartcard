@@ -1,6 +1,8 @@
-import { Outlet, useNavigate } from "react-router-dom";
+import { Link, Outlet, useNavigate } from "react-router-dom";
 import Icon from "./Icon.jsx";
+import Avatar from "./Avatar.jsx";
 import Logo from "./Logo.jsx";
+import NotificationBell from "./NotificationBell.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 import "../styles/delivery.css";
 
@@ -13,7 +15,9 @@ export default function DeliveryLayout() {
       <header className="dp-top">
         <Logo />
         <div className="dp-row" style={{ gap: ".5rem", flexWrap: "nowrap" }}>
-          <small className="muted">{user?.name}</small>
+          <NotificationBell />
+          <Link to="/delivery/activity" className="icon-btn" aria-label="Activity history"><Icon name="list" size={18} /></Link>
+          <Link to="/delivery/account" aria-label="My account"><Avatar user={user} size="sm" /></Link>
           <button className="icon-btn" aria-label="Sign out" onClick={async () => { await logout(); navigate("/login"); }}><Icon name="logout" size={18} /></button>
         </div>
       </header>

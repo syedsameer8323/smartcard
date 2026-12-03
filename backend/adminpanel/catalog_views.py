@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.models import Category, Product
+from shop.notifications import notify_safely
 from shop.serializers import BusinessError
 from users.audit import log_action
 
@@ -82,6 +83,9 @@ class AdminProductModerateView(APIView):
             product.admin_hidden_reason = reason if hidden else ""
             product.save(update_fields=["admin_hidden", "admin_hidden_reason", "updated_at"])
             log_action(request, "product.hidden" if hidden else "product.restored", product, name=product.name, reason=reason)
+            if product.seller_id:
+                notify_safely(product.seller, "info", "A product was hidden by SmartCart" if hidden else "A product is visible again",
+                              f"{product.name}: {reason}" if hidden and reason else product.name, "/seller/products")
         return Response(AdminProductSerializer(Product.objects.select_related("seller", "category").get(pk=pk)).data)
 
 

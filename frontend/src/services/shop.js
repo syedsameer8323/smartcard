@@ -29,6 +29,12 @@ export const notificationsApi = {
   read: (body) => api.post("/notifications/read/", body),
 };
 
+/** The notification bell for every role (customer, seller, admin, delivery partner). */
+export const inboxApi = {
+  list: () => api.get("/inbox/"),
+  read: (body) => api.post("/inbox/read/", body),
+};
+
 export const stockAlertApi = {
   get: (productId) => api.get(`/products/${productId}/notify-me/`),
   subscribe: (productId) => api.put(`/products/${productId}/notify-me/`),

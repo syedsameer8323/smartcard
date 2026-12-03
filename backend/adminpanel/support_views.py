@@ -9,7 +9,9 @@ from rest_framework.views import APIView
 
 from shop.models import Order
 from shop.serializers import BusinessError
-from users.models import Role
+from shop.notifications import notify_admins_safely, notify_safely
+from users.activity import record_activity
+from users.models import Role, UserActivity
 
 from .models import SupportTicket, TicketMessage
 from .permissions import IsAnyAdmin
@@ -97,6 +99,8 @@ class TicketListCreateView(APIView):
                 raise BusinessError("We couldn't find that order on your account.")
         ticket = SupportTicket.objects.create(user=user, order=order, subject=subject, category=category)
         TicketMessage.objects.create(ticket=ticket, author=user, is_staff=False, body=message)
+        record_activity(user, UserActivity.Kind.SUPPORT, "ticket.created", f"Opened support request: {subject}", request)
+        notify_admins_safely("info", "New support request", f"{user.name}: {subject}", f"/admin/support/{ticket.pk}")
         return Response(TicketDetailSerializer(own_tickets(user).prefetch_related("messages__author").get(pk=ticket.pk)).data, status=201)
 
 
@@ -171,5 +175,8 @@ class AdminTicketReplyView(APIView):
         if status:
             ticket.status = status
         ticket.save(update_fields=["status", "updated_at"])
+        if body:
+            notify_safely(ticket.user, "info", "Support replied to your request", ticket.subject,
+                          "/seller/support" if ticket.user.role == Role.SELLER else "/support")
         fresh = SupportTicket.objects.select_related("user", "order").prefetch_related("messages__author").get(pk=pk)
         return Response(TicketDetailSerializer(fresh).data)

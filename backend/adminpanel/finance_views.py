@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 
 from catalog.models import Product
 from shop.models import Order, OrderItem, ReturnRequest
+from shop.notifications import notify_safely
 from shop.serializers import BusinessError
 from users.audit import log_action
 from users.models import Role, SellerProfile, User
@@ -20,6 +21,7 @@ from users.models import Role, SellerProfile, User
 from .models import SellerPayout
 from .order_views import day_range
 from .permissions import IsSuperAdmin
+from config.exports import export_response
 from .views import LINE, AdminPagination, money
 
 CENT = Decimal("0.01")
@@ -130,6 +132,7 @@ class AdminPayoutView(generics.ListAPIView):
             seller=profile.user, amount=amount, created_by=request.user,
             reference=str(request.data.get("reference", "")).strip()[:120], note=str(request.data.get("note", "")).strip()[:300])
         log_action(request, "payout.recorded", payout, seller=profile.user.email, amount=str(amount), reference=payout.reference)
+        notify_safely(profile.user, "info", "Payout recorded", f"₹{amount} was paid out to you.", "/seller/earnings")
         return Response({"payout": PayoutSerializer(payout).data, "ledger": ledger_row(ledger_queryset().get(pk=profile.pk))}, status=201)
 
 
@@ -204,6 +207,8 @@ def timezone_str(value):
     return timezone.localtime(value).strftime("%Y-%m-%d %H:%M")
 
 
+REPORT_TITLES = {"sales": "Sales report (item level)", "orders": "Orders report", "sellers": "Seller earnings report",
+                 "users": "Users report", "payouts": "Payouts report"}
 REPORTS = {"sales": report_sales, "orders": report_orders, "sellers": report_sellers, "users": report_users, "payouts": report_payouts}
 
 
@@ -215,5 +220,6 @@ class AdminReportView(APIView):
         if not builder:
             raise BusinessError("Unknown report.")
         header, rows = builder(request.query_params)
-        log_action(request, "report.exported", None, report=name)
-        return csv_response(f"smartcart-{name}", header, rows)
+        file_format = str(request.query_params.get("file_format", "csv")).lower()
+        log_action(request, "report.exported", None, report=name, format=file_format)
+        return export_response(request, f"smartcart-{name}", header, rows, title=REPORT_TITLES.get(name))

@@ -16,7 +16,11 @@ from django.core.mail import send_mail
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
+import cloudinary
+import cloudinary.uploader
 from rest_framework import status
+from rest_framework.pagination import PageNumberPagination
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -25,9 +29,12 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.views import TokenRefreshView
 
+from config.exports import export_response
+
+from .activity import record_activity
 from .audit import client_ip
 from .captcha import verify_recaptcha
-from .models import LoginOTPChallenge, Role, SellerProfile, SellerStatus, User
+from .models import LoginOTPChallenge, Role, User, UserActivity
 from .serializers import (
     ForgotPasswordSerializer,
     LoginSerializer,
@@ -40,6 +47,15 @@ from .serializers import (
 )
 
 logger = logging.getLogger(__name__)
+
+def _notify_admins_safely(title, message, link):
+    """Tell every admin (best effort: a notification problem must never break registration)."""
+    try:
+        from shop.notifications import notify_admins
+        notify_admins("info", title, message, link)
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not notify admins: %s", title)
+
 
 OTP_LENGTH = 6
 OTP_LIFETIME_MINUTES = 5
@@ -142,6 +158,9 @@ class RegisterView(PublicThrottledView):
         serializer.is_valid(raise_exception=True)
         user = serializer.save()
         send_account_email(user)
+        record_activity(user, UserActivity.Kind.ACCOUNT, "register", f"Created your {user.get_role_display().lower()} account", request)
+        if user.role == Role.SELLER:
+            _notify_admins_safely("New seller application", f"{user.name} ({user.email}) applied to sell on SmartCart.", "/admin/sellers")
         return Response(
             {
                 "message": "Account created successfully. Check your inbox for a welcome email.",
@@ -258,6 +277,7 @@ class VerifyLoginOTPView(PublicThrottledView):
         challenge.save(update_fields=["is_used"])
         payload = issue_tokens(challenge.user)
         send_login_notification(challenge.user)
+        record_activity(challenge.user, UserActivity.Kind.SECURITY, "login", "Signed in with email and verification code", request)
         return Response({"message": "Login successful.", **payload}, status=status.HTTP_200_OK)
 
 
@@ -383,18 +403,9 @@ class GoogleLoginView(PublicThrottledView):
         created = False
 
         if user is None:
-            # A person's role belongs to their account, so existing accounts below simply sign in as what they
-            # already are. Only a brand-new Google user needs to say what they want to be, and only "customer" or
-            # "seller" are ever accepted (never admin or delivery).
-            intent = request.data.get("intent")
-            if intent not in ("customer", "seller"):
-                return Response({"needs_role": True, "email": email, "name": (claims.get("name") or "")[:150],
-                                 "message": "Tell us whether you want to shop or sell to finish creating your account."})
             name = (claims.get("name") or email.split("@")[0])[:150]
             # No password is ever set: the account is Google-only until the user uses "Forgot password".
-            user = User.objects.create_user(email=email, password=None, name=name, role=intent)
-            if user.role == Role.SELLER:  # same starting point as email sign-up: pending until an admin approves
-                SellerProfile.objects.create(user=user, store_name=user.name, status=SellerStatus.PENDING)
+            user = User.objects.create_user(email=email, password=None, name=name, role=Role.CUSTOMER)
             created = True
         elif not user.is_active:
             return Response(
@@ -409,7 +420,9 @@ class GoogleLoginView(PublicThrottledView):
 
         if created:
             send_account_email(user)
+            record_activity(user, UserActivity.Kind.ACCOUNT, "register", "Created your account with Google", request)
         payload = issue_tokens(user)
+        record_activity(user, UserActivity.Kind.SECURITY, "login", "Signed in with Google", request)
         return Response({"message": "Login successful.", "created": created, **payload}, status=status.HTTP_200_OK)
 
 
@@ -429,9 +442,90 @@ class MeView(APIView):
             return Response({"message": "Please enter your name (at least 2 characters)."}, status=422)
         if len(name) > 100:
             return Response({"message": "Keep your name under 100 characters."}, status=422)
+        if name != request.user.name:
+            record_activity(request.user, UserActivity.Kind.ACCOUNT, "profile.name", f"Changed your name from {request.user.name} to {name}", request)
         request.user.name = name
         request.user.save(update_fields=["name"])
         return Response({"user": UserSerializer(request.user).data, "message": "Profile updated."})
+
+
+MAX_AVATAR_BYTES = 5 * 1024 * 1024
+
+
+def _looks_like_image(head: bytes) -> bool:
+    """Check the file's real signature (JPEG / PNG / WebP), not just its name or declared type."""
+    return (
+        head.startswith(b"\xff\xd8\xff")
+        or head.startswith(b"\x89PNG\r\n\x1a\n")
+        or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+    )
+
+
+class AvatarView(APIView):
+    """POST a photo (multipart field `image`) to set your profile picture; DELETE to go back to initials. Every role."""
+
+    parser_classes = [MultiPartParser]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "image_upload"
+
+    def post(self, request):
+        file = request.FILES.get("image")
+        if file is None:
+            return Response({"message": "Please choose a photo to upload."}, status=400)
+        if file.size > MAX_AVATAR_BYTES:
+            return Response({"message": "That photo is too large. Please choose one under 5 MB."}, status=400)
+        head = file.read(12)
+        file.seek(0)
+        if not _looks_like_image(head):
+            return Response({"message": "Only JPG, PNG or WebP photos are allowed."}, status=400)
+        if not cloudinary.config().cloud_name:
+            logger.error("CLOUDINARY_URL is not configured")
+            return Response({"message": "Photo uploads are not set up on the server yet."}, status=503)
+        try:
+            result = cloudinary.uploader.upload(
+                file,
+                folder="smartcart/avatars",
+                resource_type="image",
+                transformation=[{"width": 400, "height": 400, "crop": "fill", "gravity": "face"}, {"quality": "auto"}],
+            )
+        except Exception:
+            logger.exception("Cloudinary avatar upload failed")
+            return Response({"message": "Photo upload failed. Please try again."}, status=503)
+        request.user.avatar_url = result["secure_url"]
+        request.user.save(update_fields=["avatar_url", "updated_at"])
+        record_activity(request.user, UserActivity.Kind.ACCOUNT, "profile.avatar", "Changed your profile photo", request)
+        return Response({"user": UserSerializer(request.user).data, "message": "Profile photo updated."}, status=201)
+
+    def delete(self, request):
+        if request.user.avatar_url:
+            request.user.avatar_url = ""
+            request.user.save(update_fields=["avatar_url", "updated_at"])
+            record_activity(request.user, UserActivity.Kind.ACCOUNT, "profile.avatar", "Removed your profile photo", request)
+        return Response({"user": UserSerializer(request.user).data, "message": "Profile photo removed."})
+
+
+class ActivityPagination(PageNumberPagination):
+    page_size = 15
+    page_size_query_param = "page_size"
+    max_page_size = 50
+
+
+class ActivityListView(APIView):
+    """The signed-in person's own history. ?kind=security|account|order|support, ?file_format=csv|xlsx|pdf to download it."""
+
+    def get(self, request):
+        qs = UserActivity.objects.filter(user=request.user)
+        kind = request.query_params.get("kind", "")
+        if kind in UserActivity.Kind.values:
+            qs = qs.filter(kind=kind)
+        if request.query_params.get("file_format"):
+            rows = ((a.created_at, a.get_kind_display(), a.description, a.device, a.ip_address or "") for a in qs[:5000])
+            return export_response(request, "my-activity", ["When", "Type", "What happened", "Device", "IP address"], rows, title="My activity history")
+        paginator = ActivityPagination()
+        page = paginator.paginate_queryset(qs, request, view=self)
+        data = [{"id": a.id, "kind": a.kind, "action": a.action, "description": a.description, "device": a.device,
+                 "ip_address": a.ip_address, "created_at": a.created_at.isoformat()} for a in page]
+        return paginator.get_paginated_response(data)
 
 
 class ChangePasswordView(APIView):
@@ -457,6 +551,7 @@ class ChangePasswordView(APIView):
             return Response({"message": " ".join(exc.messages)}, status=422)
         user.set_password(new)
         user.save(update_fields=["password"])
+        record_activity(user, UserActivity.Kind.SECURITY, "password.changed", "Changed your password", request)
         return Response({"message": "Password changed. Other devices stay signed in until their session expires."})
 
 
@@ -470,6 +565,7 @@ class LogoutView(APIView):
             RefreshToken(serializer.validated_data["refresh"]).blacklist()
         except TokenError:
             pass
+        record_activity(request.user, UserActivity.Kind.SECURITY, "logout", "Signed out", request)
         return Response({"message": "Logged out successfully"})
 
 
@@ -518,4 +614,5 @@ class ResetPasswordView(PublicThrottledView):
         user.set_password(data["password"])
         user.save(update_fields=["password", "updated_at"])
         LoginOTPChallenge.objects.filter(user=user, is_used=False).update(is_used=True)
+        record_activity(user, UserActivity.Kind.SECURITY, "password.reset", "Reset your password using the emailed link", request)
         return Response({"message": "Password updated. You can now sign in."})

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import Avatar from "../../components/Avatar.jsx";
 import PasswordInput from "../../components/PasswordInput.jsx";
 import PasswordStrength from "../../components/PasswordStrength.jsx";
 import Spinner from "../../components/Spinner.jsx";
@@ -7,7 +8,17 @@ import { useToast } from "../../components/Toast.jsx";
 import { PageHeader } from "../../components/ui.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { authApi, parseApiError } from "../../services/api.js";
+import { compressImage } from "../../utils/image.js";
 import "../../styles/phase3b.css";
+
+// Shortcuts differ by role: this page is shared by customers, sellers, admins and delivery partners.
+const LINKS = {
+  customer: [["/orders", "My orders"], ["/returns", "Returns"], ["/wishlist", "Wishlist"], ["/support", "Help & support"], ["/activity", "Activity history"]],
+  seller: [["/seller", "Seller dashboard"], ["/seller/support", "Help & support"], ["/seller/activity", "Activity history"]],
+  admin: [["/admin", "Admin console"], ["/admin/activity", "Activity history"]],
+  delivery: [["/delivery", "My deliveries"], ["/delivery/activity", "Activity history"]],
+};
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export default function Profile() {
   const { user, getCurrentUser } = useAuth();
@@ -18,7 +29,28 @@ export default function Profile() {
   const [pw, setPw] = useState({ current_password: "", new_password: "", confirm: "" });
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState("");
-  const initials = user.name.split(" ").map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  const fileRef = useRef(null);
+  const [photoBusy, setPhotoBusy] = useState("");
+
+  const choosePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // lets the same file be picked again later
+    if (!file) return;
+    if (!PHOTO_TYPES.includes(file.type)) { toast.error("Please choose a JPG, PNG or WebP photo."); return; }
+    setPhotoBusy("upload");
+    try {
+      const small = await compressImage(file);
+      if (small.size > 5 * 1024 * 1024) { toast.error("That photo is too large. Please choose one under 5 MB."); return; }
+      await authApi.uploadAvatar(small);
+      await getCurrentUser();
+      toast.success("Profile photo updated");
+    } catch (err) { toast.error(parseApiError(err).message); } finally { setPhotoBusy(""); }
+  };
+  const removePhoto = async () => {
+    setPhotoBusy("remove");
+    try { await authApi.removeAvatar(); await getCurrentUser(); toast.success("Profile photo removed"); }
+    catch (err) { toast.error(parseApiError(err).message); } finally { setPhotoBusy(""); }
+  };
 
   const saveName = async (e) => {
     e.preventDefault();
@@ -48,7 +80,15 @@ export default function Profile() {
       <PageHeader title="My profile" subtitle="Your account details and security." />
       <div className="profile-grid">
         <section className="panel profile-card">
-          <div className="profile-id"><span className="avatar lg" aria-hidden="true">{initials}</span><div><b>{user.name}</b><small className="muted block">{user.email}</small></div></div>
+          <div className="profile-id"><Avatar user={user} size="xl" /><div><b>{user.name}</b><small className="muted block">{user.email}</small></div></div>
+          <div className="avatar-edit">
+            <input ref={fileRef} id="pf-photo" type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} aria-label="Choose a profile photo" />
+            <div className="btns">
+              <button type="button" className="btn btn-outline btn-sm" disabled={!!photoBusy} onClick={() => fileRef.current?.click()}>{photoBusy === "upload" ? <><Spinner /> Uploading…</> : user.avatar_url ? "Change photo" : "Upload photo"}</button>
+              {user.avatar_url && <button type="button" className="btn btn-ghost btn-sm" disabled={!!photoBusy} onClick={removePhoto}>{photoBusy === "remove" ? "Removing…" : "Remove"}</button>}
+            </div>
+            <small className="muted">JPG, PNG or WebP, up to 5 MB.</small>
+          </div>
           <form onSubmit={saveName} noValidate>
             <div className="field"><label htmlFor="pf-name">Full name</label>
               <input id="pf-name" className="ctl" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} autoComplete="name" aria-invalid={!!nameError} /></div>
@@ -58,7 +98,7 @@ export default function Profile() {
             <button className="btn btn-primary" disabled={nameBusy || name.trim() === user.name}>{nameBusy ? <><Spinner /> Saving…</> : "Save changes"}</button>
           </form>
           <nav className="profile-links" aria-label="Shortcuts">
-            <Link to="/orders">My orders</Link><Link to="/returns">Returns</Link><Link to="/wishlist">Wishlist</Link><Link to="/support">Help &amp; support</Link>
+            {(LINKS[user.role] || LINKS.customer).map(([to, label]) => <Link key={to} to={to}>{label}</Link>)}
           </nav>
         </section>
 

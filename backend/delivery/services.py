@@ -8,6 +8,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from shop.models import Order, OrderItem, SellerNotification
+from shop.notifications import notify_safely
 from shop.serializers import BusinessError
 from shop.status import move_items
 from users.models import SellerProfile
@@ -88,6 +89,7 @@ def assign_partner(shipment_id, partner_id, *, seller=None):
     shipment.status = ShipmentStatus.ASSIGNED
     shipment.assigned_at = timezone.now()
     shipment.save(update_fields=["partner", "status", "assigned_at", "updated_at"])
+    notify_safely(partner.user, "delivery", "New delivery assigned", f"Order {shipment.order.code} is ready for pickup.", "/delivery")
     return shipment
 
 

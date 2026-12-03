@@ -14,3 +14,4 @@ whitenoise>=6.8
 cloudinary>=1.41
 openai>=1.40.0
 reportlab>=4.0,<5
+openpyxl>=3.1,<4

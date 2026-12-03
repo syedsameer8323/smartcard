@@ -98,12 +98,20 @@ export function parseApiError(error) {
 export const authApi = {
   register: (payload) => api.post("/auth/register/", payload),
   login: (payload) => api.post("/auth/login/", payload),
-  googleLogin: (credential, intent) => api.post("/auth/google/", { credential, ...(intent ? { intent } : {}) }),
+  googleLogin: (credential) => api.post("/auth/google/", { credential }),
   verifyLoginOTP: (payload) => api.post("/auth/login/verify-otp/", payload),
   resendLoginOTP: (payload) => api.post("/auth/login/resend-otp/", payload),
   logout: (refresh) => api.post("/auth/logout/", { refresh }),
   me: () => api.get("/auth/me/"),
   updateProfile: (name) => api.patch("/auth/me/", { name }),
+  uploadAvatar: (file) => {
+    const body = new FormData();
+    body.append("image", file);
+    return api.post("/auth/me/avatar/", body, { timeout: 60000 });
+  },
+  removeAvatar: () => api.delete("/auth/me/avatar/"),
+  activity: (params) => api.get("/auth/activity/", { params }),
+  exportActivity: (params) => api.get("/auth/activity/", { params, responseType: "blob" }),
   changePassword: (payload) => api.post("/auth/change-password/", payload),
   forgotPassword: (email) => api.post("/auth/forgot-password/", { email }),
   resetPassword: (payload) => api.post("/auth/reset-password/", payload),

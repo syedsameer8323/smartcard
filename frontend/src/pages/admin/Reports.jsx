@@ -1,5 +1,5 @@
 import { useState } from "react";
-import Icon from "../../components/Icon.jsx";
+import ExportMenu from "../../components/ExportMenu.jsx";
 import { useToast } from "../../components/Toast.jsx";
 import { PageHeader } from "../../components/ui.jsx";
 import { adminApi, errorText, saveBlob } from "../../services/admin.js";
@@ -18,11 +18,11 @@ export default function Reports() {
   const [to, setTo] = useState("");
   const [busy, setBusy] = useState("");
 
-  const download = async (name, dated) => {
-    setBusy(name);
+  const download = async (name, dated, fmt) => {
+    setBusy(`${name}:${fmt}`);
     try {
-      const { data } = await adminApi.report(name, dated ? { date_from: from || undefined, date_to: to || undefined } : {});
-      saveBlob(data, `smartcart-${name}.csv`);
+      const { data } = await adminApi.report(name, { ...(dated ? { date_from: from || undefined, date_to: to || undefined } : {}), file_format: fmt });
+      saveBlob(data, `smartcart-${name}.${fmt}`);
     } catch (e) {
       // error bodies of blob responses are blobs too; fall back to a generic message
       toast.error(e?.response?.status === 403 ? "You don't have access to reports." : errorText(e));
@@ -31,7 +31,7 @@ export default function Reports() {
 
   return (
     <>
-      <PageHeader title="Reports" subtitle="Download data as CSV to open in Excel or Google Sheets" />
+      <PageHeader title="Reports" subtitle="Download data as an Excel workbook, a PDF, or a CSV for Google Sheets" />
       <section className="panel">
         <h3>Date range</h3>
         <p className="muted small">Applies to the sales and orders reports. Leave blank for everything.</p>
@@ -42,7 +42,7 @@ export default function Reports() {
           <section className="panel" key={name}>
             <h3>{title}</h3>
             <p className="muted">{text}</p>
-            <button className="btn btn-outline" disabled={busy === name} onClick={() => download(name, dated)}><Icon name="list" size={16} /> {busy === name ? "Preparing…" : "Download CSV"}</button>
+            <ExportMenu label="" busy={busy.startsWith(`${name}:`) ? busy.split(":")[1] : busy ? "wait" : ""} onExport={(fmt) => download(name, dated, fmt)} />
           </section>
         ))}
       </div>

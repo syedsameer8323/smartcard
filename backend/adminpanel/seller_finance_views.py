@@ -10,7 +10,9 @@ from shop.models import OrderItem, ReturnRequest
 from users.models import SellerProfile
 from users.permissions import IsSeller
 
-from .finance_views import CENT, ZERO, csv_response, ledger_queryset, ledger_row, timezone_str
+from config.exports import export_response
+
+from .finance_views import CENT, ZERO, ledger_queryset, ledger_row, timezone_str
 from .models import SellerPayout
 from .order_views import day_range
 from .views import AdminPagination, money
@@ -129,4 +131,5 @@ class SellerEarningsExportView(APIView):
             r = _item_row(i, rate, returned)
             rows.append([timezone_str(i.delivered_at) if i.delivered_at else "", r["order_code"], r["name"], r["quantity"], r["line_total"],
                          r["returned"], f"{rate}%", r["commission"], r["net"]])
-        return csv_response("my-earnings", ["Delivered", "Order", "Item", "Qty", "Sale", "Refunded", "Commission rate", "Commission", "You keep"], rows)
+        return export_response(request, "my-earnings", ["Delivered", "Order", "Item", "Qty", "Sale", "Refunded", "Commission rate", "Commission", "You keep"], rows,
+                               title="My earnings")

@@ -14,7 +14,7 @@ from django.utils import timezone
 from adminpanel.models import PlatformSetting
 
 from .models import OrderItem, ReturnRequest, SellerNotification
-from .notifications import notify
+from .notifications import notify, notify_admins_safely
 from .refunds import RefundError, item_net_shares, start_refund
 from .serializers import BusinessError
 
@@ -86,6 +86,7 @@ def create_request(user, item_id, kind, reason, note):
         SellerNotification.objects.create(seller_id=item.seller_id, order=item.order, title="Return requested",
                                           message=f"{item.order.code}: customer asked for a {rr.get_kind_display().lower()} of {item.name}.")
     notify(user, "return", "Return requested", f"We sent your request for {item.name} to the seller.", "/returns")
+    notify_admins_safely("return", "Return requested", f"{item.order.code}: {rr.get_kind_display().lower()} of {item.name}.", "/admin/returns")
     return rr
 
 

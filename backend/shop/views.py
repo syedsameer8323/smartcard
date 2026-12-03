@@ -20,7 +20,9 @@ from catalog.pricing import load_active_offers, price_info
 from catalog.serializers import ProductSerializer
 from delivery.models import ServiceablePincode
 from delivery.pincode import check_pincode
+from users.activity import record_activity
 from users.audit import log_action
+from users.models import UserActivity
 from users.permissions import IsCustomer
 
 from .models import CartItem, Order, OrderItem, WishlistItem, Coupon, ShippingAddress, SellerNotification, PushSubscription
@@ -246,6 +248,7 @@ class OrderListCreateView(APIView):
         order = Order.objects.prefetch_related("items").get(pk=order.pk)
         notify_sellers(order, "New order received", f"Order {order.code} includes new item(s).")
         notify(request.user, "order", "Order placed", f"Your order {order.code} was placed successfully.", "/orders")
+        record_activity(request.user, UserActivity.Kind.ORDER, "order.placed", f"Placed order {order.code} (₹{order.total})", request)
 
         # Schedule the customer order confirmation after the transaction commits.
         customer_email = order.email or getattr(order.user, "email", "")
@@ -309,6 +312,7 @@ class CustomerOrderCancelView(APIView):
             SellerNotification.objects.create(seller_id=seller_id, order=order, title="Order cancelled",
                 message=f"Customer cancelled order {order.code} ({CUSTOMER_REASONS[reason_key]}). Stock was returned to inventory.")
         order = Order.objects.prefetch_related("items").get(pk=order.pk)
+        record_activity(request.user, UserActivity.Kind.ORDER, "order.cancelled", f"Cancelled order {order.code} ({CUSTOMER_REASONS[reason_key]})", request)
 
         # Emails are sent after the transaction commits.
         customer_email = order.email or getattr(order.user, "email", "")
