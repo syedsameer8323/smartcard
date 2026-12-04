@@ -4,6 +4,9 @@ import { useToast } from "../components/Toast.jsx";
 
 const AuthContext = createContext(null);
 
+/** localStorage key of a delivery partner's remembered-phone token. */
+export const DEVICE_KEY = "sc_device_token";
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -40,26 +43,32 @@ export function AuthProvider({ children }) {
 
   // First stage: validate password and request an emailed OTP. No JWT is stored here.
   // Forward recaptcha_token so the backend can verify the CAPTCHA.
-  const login = useCallback(async ({ email, password, recaptcha_token }) => {
+  const login = useCallback(async ({ email, password, recaptcha_token, device_token }) => {
     const payload = { email, password };
     if (recaptcha_token) payload.recaptcha_token = recaptcha_token;
+    if (device_token) payload.device_token = device_token; // a delivery partner's remembered phone skips the emailed code
     const { data } = await authApi.login(payload);
     return data;
   }, []);
 
-  const verifyLoginOTP = useCallback(async ({ challenge_id, code, remember }) => {
-    const { data } = await authApi.verifyLoginOTP({ challenge_id, code });
+  const verifyLoginOTP = useCallback(async ({ challenge_id, code, remember, remember_device }) => {
+    const { data } = await authApi.verifyLoginOTP({ challenge_id, code, ...(remember_device ? { remember_device: true } : {}) });
+    tokenStorage.set(data.access, data.refresh, remember);
+    if (data.device_token) localStorage.setItem(DEVICE_KEY, data.device_token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  // Sign in with tokens the server already issued (a remembered delivery phone: no emailed code needed).
+  const acceptSession = useCallback((data, remember = true) => {
     tokenStorage.set(data.access, data.refresh, remember);
     setUser(data.user);
     return data.user;
   }, []);
 
   // "Continue with Google": the backend verifies the Google ID token and returns JWTs directly (no OTP).
-  // A brand-new Google user is asked once whether they want to shop or sell: the first call then returns
-  // { needsRole: true } (nothing is saved) and the caller repeats it with intent "customer" or "seller".
-  const googleLogin = useCallback(async ({ credential, remember = true, intent }) => {
-    const { data } = await authApi.googleLogin(credential, intent);
-    if (data.needs_role) return { needsRole: true, name: data.name || "", email: data.email || "" };
+  const googleLogin = useCallback(async ({ credential, remember = true }) => {
+    const { data } = await authApi.googleLogin(credential);
     tokenStorage.set(data.access, data.refresh, remember);
     setUser(data.user);
     return { user: data.user, created: !!data.created };
@@ -89,13 +98,14 @@ export function AuthProvider({ children }) {
     isAuthenticated: !!user,
     login,
     verifyLoginOTP,
+    acceptSession,
     googleLogin,
     resendLoginOTP,
     register,
     logout,
     getCurrentUser,
     refreshToken: refreshAccessToken,
-  }), [user, loading, login, verifyLoginOTP, googleLogin, resendLoginOTP, register, logout, getCurrentUser]);
+  }), [user, loading, login, verifyLoginOTP, acceptSession, googleLogin, resendLoginOTP, register, logout, getCurrentUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

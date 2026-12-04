@@ -188,3 +188,22 @@ class DeletedAccount(models.Model):
 
     def __str__(self):
         return f"{self.role} {self.email_masked} deleted {self.deleted_at:%Y-%m-%d}"
+
+
+class TrustedDevice(models.Model):
+    """A phone a delivery partner chose to "remember": it can sign in without the emailed code until it expires.
+
+    Only a hash of the secret token is stored. Changing or resetting the password removes every trusted device.
+    """
+
+    LIFETIME_DAYS = 30
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="trusted_devices")
+    token_hash = models.CharField(max_length=64, unique=True)
+    label = models.CharField(max_length=160, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-created_at"]

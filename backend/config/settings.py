@@ -166,6 +166,7 @@ REST_FRAMEWORK = {
         "assistant_chat": "30/min",       
         "assistant_chat_anon": "12/min",
         "delivery_ping": "30/min",
+        "delivery_route": "60/min",
         "pincode_check": "120/min",
         "password_change": "10/hour",
         "bulk_import": "30/hour",
@@ -344,3 +345,6 @@ if TESTING:
 # On by default only while DEBUG is on; set DELIVERY_ALLOW_SIMULATION=True to demo on a live deploy.
 DELIVERY_ALLOW_SIMULATION = os.environ.get("DELIVERY_ALLOW_SIMULATION", str(DEBUG)).lower() == "true"
 DELIVERY_OTP_MAX_ATTEMPTS = int(os.environ.get("DELIVERY_OTP_MAX_ATTEMPTS", "5"))
+
+# Driving directions for delivery partners: any OSRM-compatible server. The public demo server is for testing only.
+ROUTING_BASE_URL = os.environ.get("ROUTING_BASE_URL", "https://router.project-osrm.org")

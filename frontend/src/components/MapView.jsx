@@ -50,7 +50,14 @@ export function useLeafletMap(containerRef, { center = DEFAULT_CENTER, zoom = 13
  * The camera fits all markers the first time and after `fitKey` changes; afterwards it leaves the
  * user's panning alone, so a 10-second refresh never yanks the map around.
  */
-export default function MapView({ markers = [], trail = [], height = 360, fitKey = "", className = "" }) {
+const bearing = (a, b) => {
+  const toRad = (d) => (d * Math.PI) / 180;
+  const y = Math.sin(toRad(b[1] - a[1])) * Math.cos(toRad(b[0]));
+  const x = Math.cos(toRad(a[0])) * Math.sin(toRad(b[0])) - Math.sin(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.cos(toRad(b[1] - a[1]));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+};
+
+export default function MapView({ markers = [], trail = [], route = [], height = 360, fitKey = "", className = "" }) {
   const el = useRef(null);
   const map = useLeafletMap(el);
   const layer = useRef(null);
@@ -63,6 +70,16 @@ export default function MapView({ markers = [], trail = [], height = 360, fitKey
     layer.current.clearLayers();
 
     const pts = [];
+    if (route.length > 1) {
+      L.polyline(route, { color: "#ffffff", weight: 10, opacity: 0.95, lineCap: "round", lineJoin: "round" }).addTo(layer.current);
+      L.polyline(route, { color: "#2563eb", weight: 6, opacity: 0.95, lineCap: "round", lineJoin: "round" }).addTo(layer.current);
+      const every = Math.max(8, Math.floor(route.length / 9));
+      for (let i = every; i < route.length - 1; i += every) {
+        L.marker(route[i], { interactive: false, keyboard: false, icon: L.divIcon({ className: "route-arrow", iconSize: [18, 18], iconAnchor: [9, 9],
+          html: `<svg viewBox="0 0 24 24" width="18" height="18" style="transform:rotate(${bearing(route[i - 1], route[i + 1])}deg)"><path d="M12 3l7 17-7-4-7 4z" fill="#fff" stroke="#1d4ed8" stroke-width="1.6" stroke-linejoin="round"/></svg>` }) }).addTo(layer.current);
+      }
+      route.forEach((p) => pts.push(p));
+    }
     if (trail.length > 1) {
       L.polyline(trail, { color: "#d9341a", weight: 4, opacity: 0.75 }).addTo(layer.current);
     }
@@ -80,7 +97,7 @@ export default function MapView({ markers = [], trail = [], height = 360, fitKey
       if (pts.length === 1) m.setView(pts[0], 15);
       else m.fitBounds(L.latLngBounds(pts), { padding: [44, 44], maxZoom: 16 });
     }
-  }, [markers, trail, fitKey, map]);
+  }, [markers, trail, route, fitKey, map]);
 
   return <div ref={el} className={`map-box ${className}`} style={{ height }} role="region" aria-label="Map" />;
 }

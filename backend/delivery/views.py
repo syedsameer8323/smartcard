@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from adminpanel.permissions import IsAnyAdmin, IsSuperAdmin
 from adminpanel.views import AdminPagination
 from shop.models import Order
+from shop.notifications import notify_admins_safely, notify_safely
 from shop.serializers import BusinessError
 from users.audit import log_action
 from users.models import Role, User
@@ -21,7 +22,8 @@ from users.permissions import IsCustomer, IsDeliveryPartner, IsSeller
 
 from . import services
 from .pincode import check_pincode
-from .models import ACTIVE_STATUSES, DeliveryPartner, Shipment, ShipmentStatus, VehicleType
+from .permissions import IsApprovedPartner
+from .models import ACTIVE_STATUSES, DeliveryPartner, PartnerApproval, Shipment, ShipmentStatus, VehicleType
 from .serializers import customer_payload, partner_payload, partner_row, staff_payload
 
 PHONE_RE = re.compile(r"\+?[0-9 ()-]{7,20}")
@@ -78,7 +80,15 @@ class PartnerMeView(APIView):
         if "is_available" in request.data:
             if not isinstance(request.data["is_available"], bool):
                 raise BusinessError("is_available must be true or false.")
+            if request.data["is_available"] and partner.approval != PartnerApproval.APPROVED:
+                raise BusinessError("You can go on duty once your application is approved.")
             partner.is_available = request.data["is_available"]
+        if "vehicle_type" in request.data:
+            if request.data["vehicle_type"] not in VehicleType.values:
+                raise BusinessError("Choose a valid vehicle type.")
+            partner.vehicle_type = request.data["vehicle_type"]
+        if "vehicle_number" in request.data:
+            partner.vehicle_number = str(request.data["vehicle_number"]).strip().upper()[:20]
         phone = request.data.get("phone")
         if phone is not None:
             if not PHONE_RE.fullmatch(str(phone)):
@@ -89,7 +99,7 @@ class PartnerMeView(APIView):
 
 
 class PartnerShipmentListView(APIView):
-    permission_classes = [IsDeliveryPartner]
+    permission_classes = [IsApprovedPartner]
 
     def get(self, request):
         qs = shipment_qs().filter(partner__user=request.user).live()
@@ -99,7 +109,7 @@ class PartnerShipmentListView(APIView):
 
 
 class PartnerShipmentDetailView(APIView):
-    permission_classes = [IsDeliveryPartner]
+    permission_classes = [IsApprovedPartner]
 
     def get(self, request, pk):
         s = get_object_or_404(shipment_qs(), pk=pk, partner__user=request.user)
@@ -107,7 +117,7 @@ class PartnerShipmentDetailView(APIView):
 
 
 class PartnerStartView(APIView):
-    permission_classes = [IsDeliveryPartner]
+    permission_classes = [IsApprovedPartner]
 
     def post(self, request, pk):
         services.start_delivery(pk, request.user)
@@ -115,7 +125,7 @@ class PartnerStartView(APIView):
 
 
 class PartnerPingView(APIView):
-    permission_classes = [IsDeliveryPartner]
+    permission_classes = [IsApprovedPartner]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "delivery_ping"
 
@@ -128,7 +138,7 @@ class PartnerPingView(APIView):
 
 
 class PartnerDeliverView(APIView):
-    permission_classes = [IsDeliveryPartner]
+    permission_classes = [IsApprovedPartner]
 
     def post(self, request, pk):
         services.complete_delivery(pk, request.user, request.data.get("otp"))
@@ -181,7 +191,7 @@ class SellerShipmentListView(APIView):
         qs = shipment_qs().filter(seller=request.user).live().exclude(status=ShipmentStatus.CANCELLED)
         return Response({
             "results": [staff_payload(s) for s in qs[:100]],
-            "partners": [partner_row(p, p.active_count) for p in partners_with_load().filter(user__is_active=True, is_available=True)],
+            "partners": [partner_row(p, p.active_count) for p in partners_with_load().filter(user__is_active=True, is_available=True, approval=PartnerApproval.APPROVED)],
         })
 
 
@@ -200,7 +210,10 @@ class AdminPartnerListCreateView(APIView):
     permission_classes = [IsAnyAdmin]
 
     def get(self, request):
-        return Response([partner_row(p, p.active_count) for p in partners_with_load().order_by("user__name")])
+        qs = partners_with_load().order_by("user__name")
+        if request.query_params.get("approval") in PartnerApproval.values:
+            qs = qs.filter(approval=request.query_params["approval"])
+        return Response([partner_row(p, p.active_count) for p in qs])
 
     @transaction.atomic
     def post(self, request):
@@ -228,7 +241,8 @@ class AdminPartnerListCreateView(APIView):
             raise BusinessError(" ".join(exc.messages))
         user = User.objects.create_user(email=email, password=password, name=name, role=Role.DELIVERY)
         partner = DeliveryPartner.objects.create(
-            user=user, phone=phone, vehicle_type=vehicle, vehicle_number=str(d.get("vehicle_number", "")).strip()[:20]
+            user=user, phone=phone, vehicle_type=vehicle, vehicle_number=str(d.get("vehicle_number", "")).strip()[:20],
+            must_change_password=True,  # the admin chose this password, so the partner must replace it before working
         )
         log_action(request, "delivery.partner_created", user, email=email)
         return Response(partner_row(partner, 0), status=201)
@@ -252,6 +266,15 @@ class AdminPartnerDetailView(APIView):
         if "is_available" in d and isinstance(d["is_available"], bool):
             partner.is_available = d["is_available"]
             changes["is_available"] = d["is_available"]
+        if "approval" in d:
+            if d["approval"] not in (PartnerApproval.APPROVED, PartnerApproval.REJECTED):
+                raise BusinessError("approval must be approved or rejected.")
+            partner.approval = d["approval"]
+            partner.approval_note = str(d.get("approval_note", "")).strip()[:300]
+            partner.is_available = d["approval"] == PartnerApproval.APPROVED
+            changes["approval"] = d["approval"]
+            notify_safely(partner.user, "info", "Your delivery partner application was approved" if partner.approval == PartnerApproval.APPROVED else "Your delivery partner application was not approved",
+                          partner.approval_note or ("Sign in and go on duty to start." if partner.approval == PartnerApproval.APPROVED else "Contact SmartCart support for details."), "/delivery")
         if "phone" in d:
             if not PHONE_RE.fullmatch(str(d["phone"])):
                 raise BusinessError("Enter a valid phone number.")

@@ -31,6 +31,11 @@ import AdminServiceAreas from "./pages/admin/ServiceAreas.jsx";
 import DeliveryLayout from "./components/DeliveryLayout.jsx";
 import DeliveryDashboard from "./pages/delivery/Dashboard.jsx";
 import ShipmentRun from "./pages/delivery/ShipmentRun.jsx";
+import RiderHistory from "./pages/delivery/History.jsx";
+import RiderEarnings from "./pages/delivery/Earnings.jsx";
+import RiderProfile from "./pages/delivery/Me.jsx";
+import DeliveryLogin from "./pages/delivery/DeliveryLogin.jsx";
+import DeliveryApply from "./pages/delivery/DeliveryApply.jsx";
 import TrackOrder from "./pages/customer/TrackOrder.jsx";
 import SellerDeliveries from "./pages/seller/Deliveries.jsx";
 import SupportPage from "./pages/SupportPage.jsx";
@@ -62,6 +67,8 @@ export default function App() {
       <Route path="/" element={<Landing />} />
       <Route element={<GuestRoute />}>
         <Route path="/login" element={<Login />} />
+        <Route path="/delivery/login" element={<DeliveryLogin />} />
+        <Route path="/delivery/apply" element={<DeliveryApply />} />
         <Route path="/verify-otp" element={<VerifyOTP />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -134,7 +141,9 @@ export default function App() {
           <Route path="/delivery" element={<DeliveryDashboard />} />
           <Route path="/delivery/shipments/:id" element={<ShipmentRun />} />
           <Route path="/delivery/activity" element={<Activity />} />
-          <Route path="/delivery/account" element={<Profile />} />
+          <Route path="/delivery/history" element={<RiderHistory />} />
+          <Route path="/delivery/earnings" element={<RiderEarnings />} />
+          <Route path="/delivery/account" element={<RiderProfile />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

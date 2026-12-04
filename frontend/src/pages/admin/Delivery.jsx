@@ -105,7 +105,10 @@ function Shipments({ partners, isSuper }) {
 
 function Partners({ res, isSuper }) {
   const toast = useToast();
-  const rows = Array.isArray(res.data) ? res.data : [];
+  const all = Array.isArray(res.data) ? res.data : [];
+  const pending = all.filter((p) => p.approval === "pending");
+  const rows = all.filter((p) => p.approval !== "pending");
+  const [rej, setRej] = useState(null);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const run = async (fn, msg) => { setBusy(true); try { await fn(); toast.success(msg); setForm(null); res.reload(); } catch (e) { toast.error(errorText(e)); } finally { setBusy(false); } };
@@ -113,7 +116,30 @@ function Partners({ res, isSuper }) {
 
   return (
     <>
-      {isSuper && <div className="dp-row" style={{ marginBottom: ".75rem" }}><span className="muted small">Partners sign in at the normal login page and land on the delivery app.</span><button className="btn btn-primary" onClick={() => setForm(BLANK)}>Onboard partner</button></div>}
+      {isSuper && <div className="dp-row" style={{ marginBottom: ".75rem" }}><span className="muted small">Partners sign in at /delivery/login. Applicants can apply at /delivery/apply and appear below for review.</span><button className="btn btn-primary" onClick={() => setForm(BLANK)}>Onboard partner</button></div>}
+      {pending.length > 0 && (
+        <section className="panel" style={{ marginBottom: ".75rem" }}>
+          <div className="panel-head"><div><h3>Applications to review ({pending.length})</h3><p className="muted small">Approved partners can go on duty and receive parcels.</p></div></div>
+          <div className="table-wrap"><table className="table">
+            <thead><tr><th>Applicant</th><th>Vehicle</th><th>Applied</th><th /></tr></thead>
+            <tbody>{pending.map((p) => (
+              <tr key={p.id}>
+                <td><b>{p.name}</b><small className="muted block">{p.email} · {p.phone}</small></td>
+                <td>{VEHICLES[p.vehicle_type]}{p.vehicle_number ? ` · ${p.vehicle_number}` : ""}</td>
+                <td>{new Date(p.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}</td>
+                <td>{isSuper ? <div style={{ display: "flex", gap: ".4rem" }}>
+                  <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(() => adminApi.updatePartner(p.id, { approval: "approved" }), "Partner approved")}>Approve</button>
+                  <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => setRej({ id: p.id, name: p.name, note: "" })}>Reject</button>
+                </div> : <span className="muted small">Full admins only</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+        </section>
+      )}
+      {rej && <ConfirmModal title={`Reject ${rej.name}?`} message="They'll be told their application was not approved. You can add a short reason." confirmLabel="Reject application" busy={busy}
+        onClose={() => setRej(null)} onConfirm={() => run(async () => { await adminApi.updatePartner(rej.id, { approval: "rejected", approval_note: rej.note }); setRej(null); }, "Application rejected")}>
+        <div className="adm-field"><label htmlFor="rj-note">Reason (optional)</label><input id="rj-note" className="ctl" maxLength={300} value={rej.note} onChange={(e) => setRej({ ...rej, note: e.target.value })} /></div>
+      </ConfirmModal>}
       <section className="panel flush">
         {res.error ? <EmptyState icon="alert" title="Couldn't load partners" text={res.error} />
           : res.loading && !res.data ? <div className="pad"><Skeleton className="sk-hero" /></div>
@@ -122,7 +148,7 @@ function Partners({ res, isSuper }) {
             <thead><tr><th>Partner</th><th>Vehicle</th><th>Duty</th><th>Active</th><th>Account</th></tr></thead>
             <tbody>{rows.map((p) => (
               <tr key={p.id}>
-                <td><b>{p.name}</b><small className="muted block">{p.email} · {p.phone}</small></td>
+                <td><b>{p.name}</b>{p.approval === "rejected" && <span className="status adm-s-blocked" style={{ marginLeft: ".4rem" }}>Not approved</span>}{p.must_change_password && <span className="status" style={{ marginLeft: ".4rem" }}>Temp password</span>}<small className="muted block">{p.email} · {p.phone}</small></td>
                 <td>{VEHICLES[p.vehicle_type]}{p.vehicle_number ? ` · ${p.vehicle_number}` : ""}</td>
                 <td><span className={`status ${p.is_available ? "adm-s-active" : "adm-s-blocked"}`}>{p.is_available ? "On duty" : "Off duty"}</span></td>
                 <td>{p.active_shipments}</td>
@@ -131,7 +157,7 @@ function Partners({ res, isSuper }) {
             ))}</tbody>
           </table></div>}
       </section>
-      {form && <ConfirmModal title="Onboard a delivery partner" message="Share the password securely. They can change their duty status in the delivery app." confirmLabel="Create partner" busy={busy}
+      {form && <ConfirmModal title="Onboard a delivery partner" message="Share this temporary password securely. The partner must set their own password the first time they sign in." confirmLabel="Create partner" busy={busy}
         confirmDisabled={!form.name.trim() || !form.email.trim() || !form.phone.trim() || !form.password}
         onClose={() => setForm(null)} onConfirm={() => run(() => adminApi.createPartner(form), "Partner created")}>
         <div className="adm-field"><label htmlFor="dp-name">Name</label><input id="dp-name" className="ctl" maxLength={150} value={form.name} onChange={f("name")} /></div>

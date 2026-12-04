@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import Spinner from "../../components/Spinner.jsx";
 import MapView from "../../components/MapView.jsx";
 import { useToast } from "../../components/Toast.jsx";
-import { EmptyState, Skeleton, StatusBadge } from "../../components/ui.jsx";
 import { parseApiError } from "../../services/api.js";
 import { deliveryApi } from "../../services/shop.js";
 import { buildRoute, offsetPoint } from "../../utils/route.js";
+import { distM, distToRoute, fmtDist, fmtTime, nearestIndex, pathLength, turnIcon } from "../../utils/nav.js";
 
 const SEND_EVERY_MS = 12000; // real GPS: one ping every ~12s (spec: 10-15s)
 const SIM_EVERY_MS = 3000; // demo route: faster so a demo is watchable
@@ -21,6 +22,10 @@ export default function ShipmentRun() {
   const [here, setHere] = useState(null);
   const [gps, setGps] = useState({ state: "idle", msg: "", lastSent: null });
   const [sim, setSim] = useState({ on: false, progress: 0 });
+  const [route, setRoute] = useState(null);
+  const [routeMsg, setRouteMsg] = useState("");
+  const [showSteps, setShowSteps] = useState(false);
+  const routeFetch = useRef({ at: 0, pos: null, off: 0 });
 
   const watchId = useRef(null);
   const lastSent = useRef(0);
@@ -137,84 +142,156 @@ export default function ShipmentRun() {
     }
   };
 
+  const activeStatus = s?.status === "assigned" || s?.status === "out_for_delivery";
+
+  // One quick look at where the partner is, so the route can start from there before the delivery begins.
+  useEffect(() => {
+    if (s?.status !== "assigned" || here || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition((p) => setHere({ lat: p.coords.latitude, lng: p.coords.longitude }), () => {}, { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 });
+  }, [s?.status, here]);
+
+  const fetchRoute = useCallback(async (pos) => {
+    routeFetch.current = { at: Date.now(), pos, off: 0 };
+    try {
+      const { data } = await deliveryApi.route(id, pos ? { lat: pos.lat, lng: pos.lng } : undefined);
+      setRoute(data);
+      setRouteMsg("");
+    } catch (e) {
+      setRouteMsg(parseApiError(e).message);
+    }
+  }, [id]);
+
+  // (Re)build the route when the delivery changes stage, and keep it fresh while the partner drives.
+  useEffect(() => { if (activeStatus) fetchRoute(here); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [s?.status, activeStatus, fetchRoute]);
+  useEffect(() => {
+    if (!route || !here || !activeStatus) return;
+    const rf = routeFetch.current;
+    const now = Date.now();
+    if (!rf.pos) { fetchRoute(here); return; } // the first fix arrived after the route was built from the pickup point: redo it from here
+    if (now - rf.at < 20000) return;
+    const off = distToRoute([here.lat, here.lng], route.geometry) > 120;
+    rf.off = off ? rf.off + 1 : 0;
+    const moved = rf.pos ? distM([here.lat, here.lng], [rf.pos.lat, rf.pos.lng]) : Infinity;
+    if (rf.off >= 2 || moved > 500 || now - rf.at > 90000) fetchRoute(here);
+  }, [here, route, activeStatus, fetchRoute]);
+
+  const geometry = route?.geometry;
+  const progress = useMemo(() => {
+    if (!geometry?.length) return null;
+    const idx = here ? nearestIndex([here.lat, here.lng], geometry) : 0;
+    const left = pathLength(geometry, idx);
+    const frac = route.distance_m ? Math.min(1, left / route.distance_m) : 1;
+    const steps = route.steps.map((st) => ({ ...st, gi: st.lat == null ? 0 : nearestIndex([st.lat, st.lng], geometry) }));
+    const next = steps.find((st) => st.gi > idx && st.type !== "depart") || steps[steps.length - 1];
+    return { idx, steps, next, meters: here ? left : route.distance_m, seconds: here ? route.duration_s * frac : route.duration_s };
+  }, [geometry, route, here]);
+
   const markers = useMemo(() => {
     if (!s) return [];
     const list = [];
     if (s.destination) list.push({ key: "d", ...s.destination, kind: "destination", label: "Customer" });
     if (s.pickup && s.status === "assigned") list.push({ key: "p", ...s.pickup, kind: "pickup", label: "Pickup" });
-    if (here && s.status === "out_for_delivery") list.push({ key: "me", ...here, kind: "partner", label: "You" });
+    if (here && activeStatus) list.push({ key: "me", ...here, kind: "partner", label: "You" });
     return list;
-  }, [s, here]);
+  }, [s, here, activeStatus]);
 
-  if (error && !s) return <EmptyState icon="alert" title="Couldn't open this delivery" text={error} action={<Link className="btn btn-primary" to="/delivery">Back</Link>} />;
-  if (!s) return <Skeleton className="sk-hero" />;
+  if (error && !s) return <div className="rd-card rd-empty"><span>⚠️</span><b>Couldn't open this delivery</b><small>{error}</small><Link className="rd-btn soft" to="/delivery">Back to deliveries</Link></div>;
+  if (!s) return <div className="rd-empty"><Spinner /></div>;
 
-  const nav = s.destination ? `https://www.google.com/maps/dir/?api=1&destination=${s.destination.lat},${s.destination.lng}&travelmode=driving` : null;
   const locked = s.otp_attempts >= 5;
+  const toPickup = route?.stage === "to_pickup";
+  const fallbackNav = s.destination ? `https://www.google.com/maps/dir/?api=1&destination=${s.destination.lat},${s.destination.lng}&travelmode=driving` : null;
+  const navUrl = route?.google_maps_url || fallbackNav;
 
   return (
     <>
-      <Link to="/delivery" className="btn btn-ghost btn-sm" style={{ justifySelf: "start" }}>← All deliveries</Link>
-
-      <div className="dp-card">
-        <div className="dp-row"><h3>{s.order_code}</h3><StatusBadge status={s.status} /></div>
-        <span>{s.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}</span>
-        {s.payment.collect_cash && <div className="dp-cash">Collect ₹{s.payment.collect_cash} in cash at the door</div>}
+      <div className="rd-row">
+        <Link to="/delivery" className="rd-btn line sm">← Deliveries</Link>
+        <span className={`rd-pill ${s.status === "delivered" ? "" : s.status === "out_for_delivery" ? "" : "warn"}`}>{s.status === "assigned" ? "Ready to pick up" : s.status === "out_for_delivery" ? "On the way" : s.status === "delivered" ? "Delivered" : s.status}</span>
       </div>
+      <div><h1 style={{ margin: 0 }}>{s.order_code}</h1><small className="muted">{s.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}</small></div>
 
-      {markers.length > 0 && <MapView markers={markers} height={280} fitKey={`${s.id}-${s.status}`} />}
+      {markers.length > 0 && <MapView markers={markers} route={route?.geometry || []} height={300} fitKey={`${s.id}-${s.status}-${route ? "r" : ""}`} />}
 
-      <div className="dp-card">
-        <b>Deliver to</b>
-        <span>{s.customer.name}</span>
-        <small className="muted">{s.destination_address}</small>
-        {s.customer.instructions && <small>📝 {s.customer.instructions}</small>}
-        <div className="dp-row">
-          <a className="btn btn-outline btn-sm" href={`tel:${s.customer.phone}`}>📞 Call customer</a>
-          {nav && <a className="btn btn-outline btn-sm" href={nav} target="_blank" rel="noreferrer">🧭 Navigate</a>}
+      {activeStatus && (
+        <div className="rd-card">
+          {!route && !routeMsg && <div className="rd-row"><span className="muted"><Spinner /> Finding the best route…</span></div>}
+          {routeMsg && <small className="muted">{routeMsg}</small>}
+          {route && progress && (
+            <>
+              <div className="rd-eta"><b>{fmtTime(progress.seconds)}</b><span className="muted">{fmtDist(progress.meters)} · {toPickup ? "to the pickup point, then the customer" : "to the customer"}</span></div>
+              {route.provider === "estimate" && <small className="muted">Live road directions are unavailable, so this is a rough straight-line estimate. Use Google Maps for the exact route.</small>}
+              {progress.next && route.provider !== "estimate" && (
+                <div className="rd-nextturn" aria-live="polite">
+                  <span className="ico" aria-hidden="true">{turnIcon(progress.next.type, progress.next.modifier)}</span>
+                  <div><b>{progress.next.instruction}</b><small>{here && progress.next.lat != null ? `In ${fmtDist(distM([here.lat, here.lng], [progress.next.lat, progress.next.lng]))}` : `${fmtDist(progress.next.distance_m)} ahead`}</small></div>
+                </div>
+              )}
+            </>
+          )}
+          <div className="rd-row" style={{ flexWrap: "nowrap" }}>
+            {navUrl && <a className="rd-btn big" style={{ flex: 1 }} href={navUrl} target="_blank" rel="noreferrer">🧭 Open in Google Maps</a>}
+            <button className="rd-btn soft big" aria-label="Refresh route" onClick={() => fetchRoute(here)}>↻</button>
+          </div>
+          {!here && <small className="muted">Allow location so directions start from where you are.</small>}
+          {progress && progress.steps.length > 0 && route.provider !== "estimate" && (
+            <>
+              <button className="rd-btn line sm" onClick={() => setShowSteps((v) => !v)} aria-expanded={showSteps}>{showSteps ? "Hide" : "Show"} all turns ({progress.steps.length})</button>
+              {showSteps && <ol className="rd-steps">{progress.steps.map((st, i) => <li key={i} className={st.gi <= progress.idx && i < progress.steps.length - 1 ? "done" : ""}><span aria-hidden="true">{turnIcon(st.type, st.modifier)}</span>{st.instruction}<small>{fmtDist(st.distance_m)}</small></li>)}</ol>}
+            </>
+          )}
         </div>
-        {s.status === "assigned" && s.pickup_address && <small className="muted">Pickup: {s.pickup_address}</small>}
+      )}
+
+      <div className="rd-card">
+        <h3>Deliver to</h3>
+        <b>{s.customer.name}</b>
+        <small className="muted">📍 {s.destination_address}</small>
+        {s.customer.instructions && <small>📝 {s.customer.instructions}</small>}
+        {s.payment.collect_cash && <div className="rd-cash">Collect ₹{s.payment.collect_cash} in cash at the door</div>}
+        <a className="rd-btn soft" href={`tel:${s.customer.phone}`}>📞 Call customer</a>
+        {s.status === "assigned" && s.pickup_address && <small className="muted">Pickup from: {s.pickup_address}</small>}
       </div>
 
       {s.status === "assigned" && (
-        <button className="btn btn-primary dp-big" disabled={busy} onClick={() => act(() => deliveryApi.start(id), "Delivery started. Sharing your live location.")}>
-          {busy ? "Starting…" : "Start delivery"}
+        <button className="rd-btn big block" disabled={busy} onClick={() => act(() => deliveryApi.start(id), "Delivery started. Sharing your live location.")}>
+          {busy ? "Starting…" : "I've picked it up. Start delivery"}
         </button>
       )}
 
       {s.status === "out_for_delivery" && (
         <>
-          <div className="dp-card">
-            <div className="dp-row">
+          <div className="rd-card">
+            <div className="rd-row">
               <b>Live location</b>
               <span className={`track-live ${gps.state === "sharing" || sim.on ? "" : "stale"}`}>
                 {sim.on ? "Demo route running" : gps.state === "sharing" ? "Sharing" : gps.state === "error" ? "Not sharing" : "Starting…"}
               </span>
             </div>
-            {gps.state === "error" && <small className="field-error">{gps.msg}</small>}
+            {gps.state === "error" && <small className="rd-err">{gps.msg}</small>}
             {gps.state === "warn" && <small className="muted">Last update didn't send ({gps.msg}). Retrying automatically.</small>}
             {gps.lastSent && <small className="muted">Last sent {new Date(gps.lastSent).toLocaleTimeString("en-IN")}. Keep this page open while delivering.</small>}
             {simAllowed && (
               <div>
                 {sim.on
-                  ? <button className="btn btn-outline btn-sm" onClick={stopSim}>Stop demo ({sim.progress}%)</button>
-                  : <button className="btn btn-outline btn-sm" onClick={startSim}>▶ Simulate route (demo)</button>}
-                <small className="muted block">Demo mode drives a fake route to the customer so tracking can be shown without moving. The customer sees a "Demo route" tag.</small>
+                  ? <button className="rd-btn line sm" onClick={stopSim}>Stop demo ({sim.progress}%)</button>
+                  : <button className="rd-btn line sm" onClick={startSim}>▶ Simulate route (demo)</button>}
+                <small className="muted" style={{ display: "block", marginTop: ".3rem" }}>Demo mode drives a fake route to the customer so tracking can be shown without moving. The customer sees a "Demo route" tag.</small>
               </div>
             )}
           </div>
 
-          <div className="dp-card">
-            <b>Customer's delivery code</b>
+          <div className="rd-card">
+            <h3>Customer's delivery code</h3>
             <small className="muted">Ask the customer for the 6-digit code shown in their app. Never share it.</small>
-            <input className="ctl dp-otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={6} placeholder="••••••" aria-label="Delivery code" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))} disabled={locked} />
-            {locked && <small className="field-error">Too many wrong codes. Contact SmartCart support to reset it.</small>}
-            <button className="btn btn-primary dp-big" disabled={busy || otp.length !== 6 || locked} onClick={deliver}>{busy ? "Checking…" : "Confirm delivery"}</button>
+            <input className="rd-input" style={{ font: "700 1.6rem var(--font-body)", letterSpacing: ".5rem", textAlign: "center" }} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]*" maxLength={6} placeholder="••••••" aria-label="Delivery code" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))} />
+            {locked && <small className="rd-err">Too many wrong codes. Contact SmartCart support to reset it.</small>}
+            <button className="rd-btn big block" disabled={busy || otp.length !== 6 || locked} onClick={deliver}>{busy ? "Checking…" : "Confirm delivery"}</button>
           </div>
         </>
       )}
 
-      {s.status === "delivered" && <div className="dp-card"><b className="good">✅ Delivered{s.delivered_at ? ` at ${new Date(s.delivered_at).toLocaleTimeString("en-IN")}` : ""}</b></div>}
+      {s.status === "delivered" && <div className="rd-card"><b>✅ Delivered{s.delivered_at ? ` at ${new Date(s.delivered_at).toLocaleTimeString("en-IN")}` : ""}</b><Link className="rd-btn soft" to="/delivery">Back to deliveries</Link></div>}
     </>
   );
 }

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import partner_views, views
 
 urlpatterns = [
     # customer / public
@@ -10,6 +10,10 @@ urlpatterns = [
     path("delivery/me/", views.PartnerMeView.as_view()),
     path("delivery/shipments/", views.PartnerShipmentListView.as_view()),
     path("delivery/shipments/<int:pk>/", views.PartnerShipmentDetailView.as_view()),
+    path("delivery/apply/", partner_views.PartnerApplyView.as_view()),
+    path("delivery/stats/", partner_views.PartnerStatsView.as_view()),
+    path("delivery/history/", partner_views.PartnerHistoryView.as_view()),
+    path("delivery/shipments/<int:pk>/route/", partner_views.PartnerRouteView.as_view()),
     path("delivery/shipments/<int:pk>/start/", views.PartnerStartView.as_view()),
     path("delivery/shipments/<int:pk>/ping/", views.PartnerPingView.as_view()),
     path("delivery/shipments/<int:pk>/deliver/", views.PartnerDeliverView.as_view()),

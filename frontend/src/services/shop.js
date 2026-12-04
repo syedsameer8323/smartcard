@@ -148,4 +148,9 @@ export const deliveryApi = {
   start: (id) => api.post(`/delivery/shipments/${id}/start/`),
   ping: (id, body) => api.post(`/delivery/shipments/${id}/ping/`, body, { timeout: 8000 }),
   deliver: (id, otp) => api.post(`/delivery/shipments/${id}/deliver/`, { otp }),
+  route: (id, params) => api.get(`/delivery/shipments/${id}/route/`, { params, timeout: 12000 }),
+  stats: () => api.get("/delivery/stats/"),
+  history: (params) => api.get("/delivery/history/", { params }),
+  updateMe: (body) => api.patch("/delivery/me/", body),
+  apply: (body) => api.post("/delivery/apply/", body),
 };

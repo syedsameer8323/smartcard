@@ -30,6 +30,8 @@ class PlatformSetting(models.Model):
     gst_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0.00"))
     # Days after delivery during which a customer may ask to return / replace an item. 0 turns returns off.
     return_window_days = models.PositiveSmallIntegerField(default=7)
+    # Paid to the delivery partner for each parcel they deliver.
+    delivery_partner_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("40.00"))
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
 

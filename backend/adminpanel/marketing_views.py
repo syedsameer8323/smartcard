@@ -175,7 +175,8 @@ class PublicBannerListView(APIView):
 class SettingSerializer(serializers.ModelSerializer):
     class Meta:
         model = PlatformSetting
-        fields = ("shipping_fee", "free_shipping_above", "gst_percent", "return_window_days")
+        fields = ("shipping_fee", "free_shipping_above", "gst_percent", "return_window_days", "delivery_partner_fee")
+        extra_kwargs = {"delivery_partner_fee": {"required": False}}
 
     def validate_shipping_fee(self, v):
         if not (Decimal("0") <= v <= Decimal("1000")):
@@ -185,6 +186,11 @@ class SettingSerializer(serializers.ModelSerializer):
     def validate_free_shipping_above(self, v):
         if v < 0:
             raise serializers.ValidationError("Cannot be negative.")
+        return v
+
+    def validate_delivery_partner_fee(self, v):
+        if not (Decimal("0") <= v <= Decimal("2000")):
+            raise serializers.ValidationError("Partner fee must be between 0 and 2000.")
         return v
 
     def validate_return_window_days(self, v):

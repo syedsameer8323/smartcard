@@ -10,8 +10,14 @@ class VehicleType(models.TextChoices):
     VAN = "van", "Van"
 
 
+class PartnerApproval(models.TextChoices):
+    PENDING = "pending", "Pending review"
+    APPROVED = "approved", "Approved"
+    REJECTED = "rejected", "Not approved"
+
+
 class DeliveryPartner(models.Model):
-    """Profile of a user with the `delivery` role. Created by an admin, never by public sign-up."""
+    """Profile of a user with the `delivery` role. Created by an admin, or by the public "become a partner" form (then reviewed)."""
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="delivery_profile")
     phone = models.CharField(max_length=20)
@@ -19,6 +25,11 @@ class DeliveryPartner(models.Model):
     vehicle_number = models.CharField(max_length=20, blank=True)
     # "On duty" switch the partner controls. Only on-duty partners can be assigned new shipments.
     is_available = models.BooleanField(default=True)
+    # Applicants start as "pending"; admin-created and older partners are approved. Only approved partners can take deliveries.
+    approval = models.CharField(max_length=10, choices=PartnerApproval.choices, default=PartnerApproval.APPROVED, db_index=True)
+    approval_note = models.CharField(max_length=300, blank=True)
+    # Admin-created accounts get a temporary password the partner must replace before working.
+    must_change_password = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -77,6 +88,9 @@ class Shipment(models.Model):
     eta = models.DateTimeField(null=True, blank=True)
 
     # The customer reads this out at the door; the partner types it in to complete the delivery.
+    # What the partner earns for this parcel, fixed when it is delivered (from the platform setting at that moment).
+    partner_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
+
     delivery_otp = models.CharField(max_length=6)
     otp_attempts = models.PositiveSmallIntegerField(default=0)
 

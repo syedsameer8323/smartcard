@@ -20,6 +20,10 @@ def partner_row(partner, active_count=None):
         "vehicle_number": partner.vehicle_number,
         "is_available": partner.is_available,
         "is_active": partner.user.is_active,
+        "approval": partner.approval,
+        "approval_note": partner.approval_note,
+        "must_change_password": partner.must_change_password,
+        "avatar_url": partner.user.avatar_url,
         "created_at": partner.created_at,
     }
     if active_count is not None:

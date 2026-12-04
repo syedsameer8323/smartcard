@@ -79,6 +79,8 @@ def assign_partner(shipment_id, partner_id, *, seller=None):
     partner = DeliveryPartner.objects.select_related("user").filter(pk=partner_id).first()
     if partner is None or not partner.user.is_active:
         raise BusinessError("Choose an active delivery partner.")
+    if partner.approval != "approved":
+        raise BusinessError(f"{partner.user.name} has not been approved as a delivery partner yet.")
     if not partner.is_available:
         raise BusinessError(f"{partner.user.name} is off duty right now.")
     if not _live_items(shipment):
@@ -185,8 +187,10 @@ def _complete(shipment_id, user, otp):
     move_items(order, items, "delivered")
     shipment.status = ShipmentStatus.DELIVERED
     shipment.delivered_at = timezone.now()
+    from adminpanel.models import PlatformSetting
+    shipment.partner_fee = PlatformSetting.load().delivery_partner_fee if shipment.partner_id else 0
     shipment.eta = None
-    shipment.save(update_fields=["status", "delivered_at", "eta", "updated_at"])
+    shipment.save(update_fields=["status", "delivered_at", "partner_fee", "eta", "updated_at"])
     if shipment.seller_id:
         SellerNotification.objects.create(
             seller_id=shipment.seller_id,

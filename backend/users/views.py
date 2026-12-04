@@ -32,6 +32,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from config.exports import export_response
 
 from .activity import record_activity
+from .trusted import forget_devices, issue_device_token, valid_device
 from .deletion import REASONS, delete_account, deletion_blockers, removal_summary
 from .audit import client_ip
 from .captcha import verify_recaptcha
@@ -48,6 +49,14 @@ from .serializers import (
 )
 
 logger = logging.getLogger(__name__)
+
+def _after_password_change(user):
+    """A new password ends every remembered device and clears a delivery partner's "set a new password" flag."""
+    forget_devices(user)
+    if user.role == Role.DELIVERY:
+        from delivery.models import DeliveryPartner
+        DeliveryPartner.objects.filter(user=user).update(must_change_password=False)
+
 
 def _notify_admins_safely(title, message, link):
     """Tell every admin (best effort: a notification problem must never break registration)."""
@@ -192,6 +201,11 @@ class LoginView(PublicThrottledView):
             )
 
         user = serializer.validated_data["user"]
+        # A delivery partner's remembered phone skips the emailed code (password still required).
+        if valid_device(user, request.data.get("device_token")):
+            payload = issue_tokens(user)
+            record_activity(user, UserActivity.Kind.SECURITY, "login", "Signed in on a trusted device", request)
+            return Response({"message": "Login successful.", "otp_required": False, **payload}, status=status.HTTP_200_OK)
         challenge, code = create_otp_challenge(user)
         try:
             send_otp_email(user, code)
@@ -279,6 +293,8 @@ class VerifyLoginOTPView(PublicThrottledView):
         payload = issue_tokens(challenge.user)
         send_login_notification(challenge.user)
         record_activity(challenge.user, UserActivity.Kind.SECURITY, "login", "Signed in with email and verification code", request)
+        if request.data.get("remember_device") is True:
+            payload["device_token"] = issue_device_token(challenge.user, request)
         return Response({"message": "Login successful.", **payload}, status=status.HTTP_200_OK)
 
 
@@ -582,6 +598,7 @@ class ChangePasswordView(APIView):
         user.set_password(new)
         user.save(update_fields=["password"])
         record_activity(user, UserActivity.Kind.SECURITY, "password.changed", "Changed your password", request)
+        _after_password_change(user)
         return Response({"message": "Password changed. Other devices stay signed in until their session expires."})
 
 
@@ -645,4 +662,5 @@ class ResetPasswordView(PublicThrottledView):
         user.save(update_fields=["password", "updated_at"])
         LoginOTPChallenge.objects.filter(user=user, is_used=False).update(is_used=True)
         record_activity(user, UserActivity.Kind.SECURITY, "password.reset", "Reset your password using the emailed link", request)
+        _after_password_change(user)
         return Response({"message": "Password updated. You can now sign in."})
