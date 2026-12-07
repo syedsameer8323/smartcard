@@ -28,9 +28,9 @@ class Base(APITestCase):
             pickup_address="Shop, Madhapur", pickup_lat=PICKUP[0], pickup_lng=PICKUP[1],
         )
         self.partner_user = User.objects.create_user("rider@x.com", PASSWORD, name="Ravi", role=Role.DELIVERY)
-        self.partner = DeliveryPartner.objects.create(user=self.partner_user, phone="9876543210")
+        self.partner = DeliveryPartner.objects.create(user=self.partner_user, phone="9876543210", base_lat=PICKUP[0], base_lng=PICKUP[1])
         self.rider2 = User.objects.create_user("rider2@x.com", PASSWORD, name="Ravi Two", role=Role.DELIVERY)
-        self.partner2 = DeliveryPartner.objects.create(user=self.rider2, phone="9876543211")
+        self.partner2 = DeliveryPartner.objects.create(user=self.rider2, phone="9876543211", base_lat=PICKUP[0], base_lng=PICKUP[1])
         cat = Category.objects.create(name="Gadgets", slug="gadgets")
         self.product = Product.objects.create(seller=self.seller, category=cat, name="Phone", price=Decimal("100.00"), stock=10)
 
@@ -104,37 +104,50 @@ class ShipmentCreationTests(Base):
 class AssignmentTests(Base):
     def test_seller_assigns_partner(self):
         _, _, s = self.ship()
-        r = self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
+        self.login(self.admin)
+        r = self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
         self.assertEqual(r.status_code, 200, r.data)
         s.refresh_from_db()
         self.assertEqual(s.status, ShipmentStatus.ASSIGNED)
         self.assertEqual(s.partner, self.partner)
 
-    def test_seller_cannot_assign_someone_elses_shipment(self):
+    def test_sellers_can_no_longer_assign_riders_smartcart_does(self):
         _, _, s = self.ship()
-        thief = User.objects.create_user("s2@x.com", PASSWORD, name="S2", role=Role.SELLER)
-        self.login(thief)
         r = self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
-        self.assertEqual(r.status_code, 422)
-
+        self.assertEqual(r.status_code, 404)
+        r = self.client.post(f"/api/seller/shipments/{s.id}/courier/", {"courier_name": "Delhivery", "tracking_number": "DL123456"}, format="json")
+        self.assertEqual(r.status_code, 404)
+        s.refresh_from_db()
+        self.assertEqual(s.status, ShipmentStatus.AWAITING_PARTNER)
     def test_off_duty_and_inactive_partners_rejected(self):
         _, _, s = self.ship()
         self.partner.is_available = False
         self.partner.save()
-        r = self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
+        self.login(self.admin)
+        r = self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
         self.assertEqual(r.status_code, 422)
         self.rider2.is_active = False
         self.rider2.save()
-        r = self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner2.id}, format="json")
+        self.login(self.admin)
+        r = self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner2.id}, format="json")
         self.assertEqual(r.status_code, 422)
 
-    def test_seller_list_offers_only_available_partners(self):
+    def test_seller_list_shows_progress_but_never_the_rider_pool_or_costs(self):
+        self.ship()
+        data = self.client.get("/api/seller/shipments/").data
+        self.assertNotIn("partners", data)
+        row = data["results"][0]
+        for hidden in ("eligible_partners", "cod", "courier_payment", "partner_fee", "seller_fee"):
+            self.assertNotIn(hidden, row)
+        self.assertEqual(row["pickup_details"]["name"], "Shop")
+
+    def test_admin_list_offers_only_available_partners(self):
         self.ship()
         self.partner2.is_available = False
         self.partner2.save()
-        data = self.client.get("/api/seller/shipments/").data
-        self.assertEqual([p["id"] for p in data["partners"]], [self.partner.id])
-
+        self.login(self.admin)
+        row = self.client.get("/api/admin/delivery/shipments/").data["results"][0]
+        self.assertEqual([p["id"] for p in row["eligible_partners"]], [self.partner.id])
     def test_admin_can_reassign_before_departure_support_cannot(self):
         _, _, s = self.ship()
         self.login(self.admin)
@@ -149,7 +162,8 @@ class AssignmentTests(Base):
 class FullDeliveryFlowTests(Base):
     def start(self, **kw):
         order, item, s = self.ship(**kw)
-        self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
+        self.login(self.admin)
+        self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
         self.login(self.partner_user)
         r = self.client.post(f"/api/delivery/shipments/{s.id}/start/")
         self.assertEqual(r.status_code, 200, r.data)
@@ -233,7 +247,8 @@ class FullDeliveryFlowTests(Base):
 
     def test_ping_validation_and_state(self):
         order, _, s = self.ship()
-        self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
+        self.login(self.admin)
+        self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
         self.login(self.partner_user)
         # before start
         self.assertEqual(self.client.post(f"/api/delivery/shipments/{s.id}/ping/", {"lat": 17, "lng": 78}, format="json").status_code, 422)
@@ -261,7 +276,8 @@ class FullDeliveryFlowTests(Base):
 
     def test_cancelled_items_drop_out_of_shipment(self):
         order, item, s = self.ship()
-        self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
+        self.login(self.admin)
+        self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
         item.status = "cancelled"
         item.save()
         self.login(self.partner_user)
@@ -288,7 +304,8 @@ class AdminPartnerTests(Base):
 
     def test_cannot_deactivate_partner_on_the_road(self):
         _, _, s = self.ship()
-        self.client.post(f"/api/seller/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
+        self.login(self.admin)
+        self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.id}, format="json")
         with override_settings(DELIVERY_ALLOW_SIMULATION=True):
             self.login(self.partner_user)
             self.client.post(f"/api/delivery/shipments/{s.id}/start/")

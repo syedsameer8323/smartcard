@@ -21,7 +21,7 @@ class AdminAccess(models.Model):
 
 
 class PlatformSetting(models.Model):
-    """Single-row store settings (always pk=1). Defaults keep today's behaviour: free shipping, no GST line."""
+    """Single-row store settings (always pk=1). Shipping is always free for customers; SmartCart pays for delivery."""
 
     shipping_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
     # Orders at or above this amount (after discounts) ship free. 0 means no free-shipping threshold.
@@ -32,6 +32,13 @@ class PlatformSetting(models.Model):
     return_window_days = models.PositiveSmallIntegerField(default=7)
     # Paid to the delivery partner for each parcel they deliver.
     delivery_partner_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("40.00"))
+    # Parcels going further than this (pickup to drop) are shipped by courier instead of a local rider.
+    local_delivery_km = models.PositiveSmallIntegerField(default=40)
+    # When a seller marks a parcel ready, try to give it to the nearest free rider automatically.
+    auto_assign_partners = models.BooleanField(default=False)
+    # Revenue model: a flat amount taken from the seller's earnings for each parcel SmartCart delivers
+    # (on top of the commission). 0 means delivery is paid for by commission alone.
+    seller_logistics_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -41,12 +48,11 @@ class PlatformSetting(models.Model):
         return obj
 
     def shipping_for(self, amount):
-        """Shipping charge for an order worth `amount` after discounts."""
-        if self.shipping_fee <= 0:
-            return Decimal("0.00")
-        if self.free_shipping_above > 0 and amount >= self.free_shipping_above:
-            return Decimal("0.00")
-        return self.shipping_fee
+        """SmartCart promises free shipping: customers are never charged for delivery.
+
+        (The old shipping_fee / free_shipping_above columns are kept only so existing data and migrations stay valid.)
+        """
+        return Decimal("0.00")
 
 
 class Banner(models.Model):
@@ -87,6 +93,7 @@ class SupportTicket(models.Model):
         PAYMENT = "payment", "Payment"
         REFUND = "refund", "Refund"
         SELLER = "seller", "Seller"
+        DELIVERY = "delivery", "Delivery"
         OTHER = "other", "Other"
 
     class Status(models.TextChoices):

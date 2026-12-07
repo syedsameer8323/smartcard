@@ -27,7 +27,7 @@ function Card({ product, className }) {
  * an outlined "SMART" word that the photos overlap, and glass UI chips floating at different distances.
  * Every number comes from live data; add /public/landing/hero.jpg to place a photograph behind it all.
  */
-export default function LandingHero({ title, text, primary, secondary, products = [], facts = [], offer }) {
+export default function LandingHero({ title, text, primary, secondary, tertiary, products = [], facts = [], offer }) {
   const hero = useRef(null);
   const photos = products.filter(hasImage);
   const [center, left, right] = photos;
@@ -81,6 +81,7 @@ export default function LandingHero({ title, text, primary, secondary, products 
           <div className="lx-actions">
             <Link to={primary.to} className="btn btn-primary btn-lg">{primary.label}<ArrowUpRight size={18} /></Link>
             {secondary && <Link to={secondary.to} className="lx-ghost">{secondary.label}</Link>}
+            {tertiary && <Link to={tertiary.to} className="lx-ghost lx-ghost-ride"><span className="lx-ride-dot" aria-hidden="true" />{tertiary.label}</Link>}
           </div>
           {facts.length > 1 && (
             <dl className="lx-facts">{facts.map(([value, label]) => <div key={label}><dt>{value}</dt><dd>{label}</dd></div>)}</dl>

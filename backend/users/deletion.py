@@ -155,6 +155,8 @@ def delete_account(user, reason="", feedback=""):
         entry.save(update_fields=["detail"])
 
     removed_products = Product.objects.filter(seller=user).count() if role == Role.SELLER else 0
+    if role == Role.SELLER:  # their own riders are only useful to them: remove those accounts too
+        User.objects.filter(delivery_profile__seller=user).delete()
     DeletedAccount.objects.create(
         role=role, email_masked=masked, joined_at=joined, reason=reason if reason in REASONS else "",
         feedback=(feedback or "").strip()[:300], orders_kept=len(order_ids), products_removed=removed_products)

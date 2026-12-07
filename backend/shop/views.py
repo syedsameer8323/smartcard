@@ -65,7 +65,7 @@ def notify_sellers(order, title, message):
         SellerNotification.objects.create(seller_id=seller_id, order=order, title=title, message=message)
         # Browser push is optional and only delivered when Web Push credentials and pywebpush are configured.
         vapid_private = os.environ.get("VAPID_PRIVATE_KEY")
-        vapid_email = os.environ.get("VAPID_CLAIMS_EMAIL", "mailto:smartcartapical@gmail.com")
+        vapid_email = os.environ.get("VAPID_CLAIMS_EMAIL", "mailto:support@smartcart.example")
         if vapid_private:
             try:
                 from pywebpush import webpush
@@ -487,7 +487,7 @@ def finalize_online_payment(order, payment_id):
     order.payment_status = "paid"
     order.payment_reference = payment_id
     order.save(update_fields=["payment_status", "payment_reference"])
-    OrderItem.objects.filter(order=order, status="pending").update(status="confirmed")
+    # Items stay "pending": only the seller's Confirm button (which also stamps confirmed_at and emails the customer) confirms an order.
     # Schedule payment emails only after Razorpay verification succeeds.
     customer_email = order.email or getattr(order.user, "email", "")
     schedule_order_notification(order, customer_email, "payment_successful")
@@ -511,7 +511,7 @@ def finalize_online_payment(order, payment_id):
             coupon.save(update_fields=["reserved_count", "usage_count"])
             order.coupon_reserved = False
             order.save(update_fields=["coupon_reserved"])
-    notify_sellers(order, "Payment confirmed", f"Payment for order {order.code} has been verified.")
+    notify_sellers(order, "Payment confirmed", f"Payment for order {order.code} has been verified. Open it to confirm the order.")
 
 
 class RazorpayVerifyView(APIView):
@@ -759,7 +759,6 @@ class RazorpayQRStatusView(APIView):
                                 locked.payment_status = "paid"
                                 locked.payment_reference = payment_id
                                 locked.save(update_fields=["payment_status", "payment_reference"])
-                                OrderItem.objects.filter(order=locked, status="pending").update(status="confirmed")
                                 if locked.coupon_code:
                                     coupon = Coupon.objects.select_for_update().filter(code=locked.coupon_code).first()
                                     if coupon:
@@ -769,7 +768,7 @@ class RazorpayQRStatusView(APIView):
                                         coupon.save(update_fields=["reserved_count", "usage_count"])
                                         locked.coupon_reserved = False
                                         locked.save(update_fields=["coupon_reserved"])
-                                notify_sellers(locked, "Payment confirmed", f"Payment for order {locked.code} has been verified.")
+                                notify_sellers(locked, "Payment confirmed", f"Payment for order {locked.code} has been verified. Open it to confirm the order.")
                                 customer_email = locked.email or getattr(locked.user, "email", "")
                                 schedule_order_notification(locked, customer_email, "payment_successful")
                         order.refresh_from_db()

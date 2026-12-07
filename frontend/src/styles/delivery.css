@@ -48,3 +48,8 @@
 .status-processing,.status-assigned{background:var(--blue-bg);color:var(--blue)}
 .status-out_for_delivery{background:var(--violet-bg);color:var(--violet)}
 .status-awaiting_partner{background:var(--amber-bg);color:var(--amber)}
+.status-in_transit{background:var(--violet-bg);color:var(--violet)}
+.mode-chip{display:inline-block;margin-left:.4rem;padding:.08rem .5rem;border-radius:99px;font-size:.72rem;font-weight:700;background:var(--surface-2);color:var(--muted)}
+.mode-chip.courier{background:var(--violet-bg);color:var(--violet)}
+.courier-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.7rem;padding:.9rem 1rem;background:var(--surface-2)}
+.courier-card{display:grid;gap:.3rem;padding:1rem;border:1px solid var(--line);border-radius:14px;background:var(--card)}

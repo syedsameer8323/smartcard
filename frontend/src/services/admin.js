@@ -47,7 +47,21 @@ export const adminApi = {
   deliveryShipments: (params) => api.get("/admin/delivery/shipments/", { params }),
   assignShipment: (id, partner_id) => api.post(`/admin/delivery/shipments/${id}/assign/`, { partner_id }),
   resetShipmentOtp: (id) => api.post(`/admin/delivery/shipments/${id}/reset-otp/`),
+  courierDelivered: (id) => api.post(`/admin/delivery/shipments/${id}/courier-delivered/`),
+  resolveCourier: (id, body) => api.post(`/admin/delivery/shipments/${id}/resolve-courier/`, body),
+  payPartner: (id, body) => api.post(`/admin/delivery/partners/${id}/payouts/`, body),
   deliveryLive: () => api.get("/admin/delivery/live/"),
+  autoAssignShipment: (id) => api.post(`/admin/delivery/shipments/${id}/auto-assign/`),
+  bookCourier: (id, body) => api.post(`/admin/delivery/shipments/${id}/courier/`, body),
+  claimCourierDelivered: (id, body) => api.post(`/admin/delivery/shipments/${id}/courier-claim/`, body),
+  payCourier: (id, body) => api.post(`/admin/delivery/shipments/${id}/courier-payment/`, body),
+  receiveCod: (id, body) => api.post(`/admin/delivery/shipments/${id}/cod-received/`, body),
+  uploadDeliveryProof: (file) => {
+    const body = new FormData();
+    body.append("image", file);
+    return api.post("/admin/delivery/upload-proof/", body, { timeout: 60000 });
+  },
+  deliveryEconomics: (params) => api.get("/admin/delivery/economics/", { params }),
   // finance and reports
   finance: (params) => api.get("/admin/finance/", { params }),
   payouts: (params) => api.get("/admin/finance/payouts/", { params }),

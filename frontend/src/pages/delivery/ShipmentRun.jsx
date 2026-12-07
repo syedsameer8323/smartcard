@@ -57,6 +57,8 @@ export default function ShipmentRun() {
   const stopGps = useCallback(() => {
     if (watchId.current != null) navigator.geolocation.clearWatch(watchId.current);
     watchId.current = null;
+    window.clearInterval(pollTimer.current);
+    pollTimer.current = null;
     wakeLock.current?.release?.().catch(() => {});
     wakeLock.current = null;
   }, []);
@@ -67,25 +69,36 @@ export default function ShipmentRun() {
     setSim((x) => ({ ...x, on: false }));
   }, []);
 
+  const lastFix = useRef(0);
+  const pollTimer = useRef(null);
+
+  // One GPS reading: update the rider's own marker and (at most every SEND_EVERY_MS) send it to the customer.
+  const onFix = useCallback((pos, force = false) => {
+    const { latitude: lat, longitude: lng, accuracy } = pos.coords;
+    lastFix.current = Date.now();
+    setHere({ lat, lng });
+    setGps((g) => ({ ...g, accuracy: Math.round(accuracy || 0) }));
+    const now = Date.now();
+    if (force || now - lastSent.current >= SEND_EVERY_MS) {
+      lastSent.current = now;
+      send(lat, lng, { accuracy });
+    }
+  }, [send]);
+  const onGpsError = useCallback((err) => setGps((g) => ({ ...g, state: "error", lastSent: g.lastSent,
+    msg: err.code === 1 ? "Location is blocked. Allow location access for this site in your browser settings, then reload." : "Can't find your location yet. Move to an open area." })), []);
+
   const startGps = useCallback(async () => {
     if (!navigator.geolocation) return setGps({ state: "error", msg: "This device can't share its location.", lastSent: null });
     if (watchId.current != null) return;
     try { wakeLock.current = await navigator.wakeLock?.request("screen"); } catch { /* optional nicety */ }
     setGps((g) => ({ ...g, state: "starting", msg: "" }));
-    watchId.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        const { latitude: lat, longitude: lng, accuracy } = pos.coords;
-        setHere({ lat, lng });
-        const now = Date.now();
-        if (now - lastSent.current >= SEND_EVERY_MS) {
-          lastSent.current = now;
-          send(lat, lng, { accuracy });
-        }
-      },
-      (err) => setGps({ state: "error", lastSent: null, msg: err.code === 1 ? "Location is blocked. Allow location access for this site in your browser settings, then reload." : "Can't find your location. Move to an open area." }),
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 },
-    );
-  }, [send]);
+    const opts = { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 };
+    watchId.current = navigator.geolocation.watchPosition((pos) => onFix(pos), onGpsError, opts);
+    // Some phones go quiet on watchPosition: if no reading arrived for 20s, ask for one directly.
+    pollTimer.current = window.setInterval(() => {
+      if (Date.now() - lastFix.current > 20000) navigator.geolocation.getCurrentPosition((pos) => onFix(pos), onGpsError, opts);
+    }, 10000);
+  }, [onFix, onGpsError]);
 
   // Real GPS runs whenever the parcel is out for delivery (also after a page reload), unless demoing.
   const outForDelivery = s?.status === "out_for_delivery";
@@ -95,6 +108,15 @@ export default function ShipmentRun() {
     return undefined;
   }, [outForDelivery, sim.on, startGps, stopGps]);
   useEffect(() => () => { stopGps(); window.clearInterval(simTimer.current); }, [stopGps]);
+  useEffect(() => {
+    const back = () => {
+      if (!document.hidden && outForDelivery && !sim.on && navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos) => onFix(pos, true), () => {}, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+      }
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [outForDelivery, sim.on, onFix]);
 
   const startSim = async () => {
     if (!s?.destination) return toast.error("This order has no destination pin to drive to.");
@@ -190,17 +212,17 @@ export default function ShipmentRun() {
     if (!s) return [];
     const list = [];
     if (s.destination) list.push({ key: "d", ...s.destination, kind: "destination", label: "Customer" });
-    if (s.pickup && s.status === "assigned") list.push({ key: "p", ...s.pickup, kind: "pickup", label: "Pickup" });
-    if (here && activeStatus) list.push({ key: "me", ...here, kind: "partner", label: "You" });
+    if (s.pickup) list.push({ key: "p", ...s.pickup, kind: "pickup", label: "Pickup" });
+    if (here && activeStatus) list.push({ key: "me", ...here, kind: "partner", label: "You", accuracy: gps.accuracy });
     return list;
-  }, [s, here, activeStatus]);
+  }, [s, here, activeStatus, gps.accuracy]);
 
   if (error && !s) return <div className="rd-card rd-empty"><span>⚠️</span><b>Couldn't open this delivery</b><small>{error}</small><Link className="rd-btn soft" to="/delivery">Back to deliveries</Link></div>;
   if (!s) return <div className="rd-empty"><Spinner /></div>;
 
   const locked = s.otp_attempts >= 5;
   const toPickup = route?.stage === "to_pickup";
-  const fallbackNav = s.destination ? `https://www.google.com/maps/dir/?api=1&destination=${s.destination.lat},${s.destination.lng}&travelmode=driving` : null;
+  const fallbackNav = `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${s.destination ? `${s.destination.lat},${s.destination.lng}` : encodeURIComponent(s.destination_address || "")}`;
   const navUrl = route?.google_maps_url || fallbackNav;
 
   return (
@@ -211,12 +233,13 @@ export default function ShipmentRun() {
       </div>
       <div><h1 style={{ margin: 0 }}>{s.order_code}</h1><small className="muted">{s.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}</small></div>
 
-      {markers.length > 0 && <MapView markers={markers} route={route?.geometry || []} height={300} fitKey={`${s.id}-${s.status}-${route ? "r" : ""}`} />}
+      {markers.length > 0 && <MapView markers={markers} route={route?.geometry || []} preview={!route?.geometry?.length && s.pickup && s.destination ? [[s.pickup.lat, s.pickup.lng], [s.destination.lat, s.destination.lng]] : []} height={300} fitKey={`${s.id}-${s.status}-${route ? "r" : ""}`} />}
 
       {activeStatus && (
         <div className="rd-card">
           {!route && !routeMsg && <div className="rd-row"><span className="muted"><Spinner /> Finding the best route…</span></div>}
           {routeMsg && <small className="muted">{routeMsg}</small>}
+          {route?.message && <small className={route.provider === "none" ? "rd-err" : "muted"}>{route.message}</small>}
           {route && progress && (
             <>
               <div className="rd-eta"><b>{fmtTime(progress.seconds)}</b><span className="muted">{fmtDist(progress.meters)} · {toPickup ? "to the pickup point, then the customer" : "to the customer"}</span></div>
@@ -234,6 +257,7 @@ export default function ShipmentRun() {
             <button className="rd-btn soft big" aria-label="Refresh route" onClick={() => fetchRoute(here)}>↻</button>
           </div>
           {!here && <small className="muted">Allow location so directions start from where you are.</small>}
+          <small className="muted">⚠️ Live tracking for the customer pauses while Google Maps is in front. Come back to SmartCart to resume it, or use the turn list here.</small>
           {progress && progress.steps.length > 0 && route.provider !== "estimate" && (
             <>
               <button className="rd-btn line sm" onClick={() => setShowSteps((v) => !v)} aria-expanded={showSteps}>{showSteps ? "Hide" : "Show"} all turns ({progress.steps.length})</button>
@@ -243,6 +267,24 @@ export default function ShipmentRun() {
         </div>
       )}
 
+      <div className="rd-card pd-card">
+        <h3>Pickup &amp; drop</h3>
+        {[["p", "1", "Pick up from", s.pickup_details, "No pickup address. Ask SmartCart support before you go."], ["d", "2", "Deliver to", s.drop_details, "No drop address."]].map(([k, n, title, d, none]) => (
+          <div key={k} className="pd-step">
+            <span className={`pd-dot ${k}`} aria-hidden="true">{n}</span>
+            <div>
+              <small className="muted">{title}</small>
+              <div><b>{d?.name}</b></div>
+              <div>{d?.address || <span className="rd-err">{none}</span>}</div>
+              {d && !d.point && <small className="rd-err">No exact map pin. Use the address, or call to confirm the spot.</small>}
+              {d?.approximate && <small className="muted">Pin was found from the address and may be slightly off.</small>}
+              {d?.map_url && <div className="pd-links"><a className="rd-btn soft sm" href={d.map_url} target="_blank" rel="noreferrer">📍 Open in Maps</a>{k === "d" && <a className="rd-btn soft sm" href={`tel:${s.customer.phone}`}>📞 Call customer</a>}</div>}
+            </div>
+          </div>
+        ))}
+        {route?.preview && <small className="muted">Preview of the whole trip. Turn on location to get directions from where you are.</small>}
+      </div>
+
       <div className="rd-card">
         <h3>Deliver to</h3>
         <b>{s.customer.name}</b>
@@ -250,7 +292,6 @@ export default function ShipmentRun() {
         {s.customer.instructions && <small>📝 {s.customer.instructions}</small>}
         {s.payment.collect_cash && <div className="rd-cash">Collect ₹{s.payment.collect_cash} in cash at the door</div>}
         <a className="rd-btn soft" href={`tel:${s.customer.phone}`}>📞 Call customer</a>
-        {s.status === "assigned" && s.pickup_address && <small className="muted">Pickup from: {s.pickup_address}</small>}
       </div>
 
       {s.status === "assigned" && (
@@ -270,15 +311,16 @@ export default function ShipmentRun() {
             </div>
             {gps.state === "error" && <small className="rd-err">{gps.msg}</small>}
             {gps.state === "warn" && <small className="muted">Last update didn't send ({gps.msg}). Retrying automatically.</small>}
-            {gps.lastSent && <small className="muted">Last sent {new Date(gps.lastSent).toLocaleTimeString("en-IN")}. Keep this page open while delivering.</small>}
-            {simAllowed && (
+            {gps.lastSent && <small className="muted">Last sent {new Date(gps.lastSent).toLocaleTimeString("en-IN")}{gps.accuracy ? ` · accurate to about ${gps.accuracy} m` : ""}. Keep this page open while delivering.</small>}
+            {gps.accuracy > 200 && <small className="rd-err">Your GPS signal is weak, so the customer's map may be off. Move to an open area.</small>}
+            {/* {simAllowed && (
               <div>
                 {sim.on
                   ? <button className="rd-btn line sm" onClick={stopSim}>Stop demo ({sim.progress}%)</button>
                   : <button className="rd-btn line sm" onClick={startSim}>▶ Simulate route (demo)</button>}
                 <small className="muted" style={{ display: "block", marginTop: ".3rem" }}>Demo mode drives a fake route to the customer so tracking can be shown without moving. The customer sees a "Demo route" tag.</small>
               </div>
-            )}
+            )} */}
           </div>
 
           <div className="rd-card">
@@ -290,6 +332,10 @@ export default function ShipmentRun() {
           </div>
         </>
       )}
+
+      <Link className="rd-btn line block" to={`/delivery/help?order=${s.order_id}`}>🆘 Report a problem with this delivery</Link>
+
+      {s.status === "delivered" && s.payment.cash_to_return && <div className="rd-cash">Hand ₹{s.payment.cash_to_return} in cash back to SmartCart</div>}
 
       {s.status === "delivered" && <div className="rd-card"><b>✅ Delivered{s.delivered_at ? ` at ${new Date(s.delivered_at).toLocaleTimeString("en-IN")}` : ""}</b><Link className="rd-btn soft" to="/delivery">Back to deliveries</Link></div>}
     </>

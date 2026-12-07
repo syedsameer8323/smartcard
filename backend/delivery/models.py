@@ -30,6 +30,14 @@ class DeliveryPartner(models.Model):
     approval_note = models.CharField(max_length=300, blank=True)
     # Admin-created accounts get a temporary password the partner must replace before working.
     must_change_password = models.BooleanField(default=False)
+    # Where the partner works from. Sellers only see partners whose area covers the pickup point,
+    # so a Hyderabad rider is never asked to collect a parcel from another state.
+    base_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    base_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    base_label = models.CharField(max_length=120, blank=True)
+    radius_km = models.PositiveSmallIntegerField(default=25)
+    # Set = this is one seller's private rider (paid by that seller, only assignable by them). Empty = SmartCart's own pool.
+    seller = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="own_riders")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -39,10 +47,22 @@ class DeliveryPartner(models.Model):
         return f"{self.user.name} ({self.vehicle_type})"
 
 
+class ManagedBy(models.TextChoices):
+    PLATFORM = "platform", "SmartCart rider"   # SmartCart pays the rider
+    SELLER = "seller", "Seller's own rider"    # legacy only: new deliveries are all managed by SmartCart
+    COURIER = "courier", "Courier"             # SmartCart books and pays the courier
+
+
+class ShipmentMode(models.TextChoices):
+    LOCAL = "local", "Local rider"      # pickup and drop are close enough for one of our delivery partners
+    COURIER = "courier", "Courier"      # too far, or no rider nearby: SmartCart books a courier
+
+
 class ShipmentStatus(models.TextChoices):
     AWAITING_PARTNER = "awaiting_partner", "Awaiting partner"
     ASSIGNED = "assigned", "Assigned"
     OUT_FOR_DELIVERY = "out_for_delivery", "Out for delivery"
+    IN_TRANSIT = "in_transit", "Shipped by courier"
     DELIVERED = "delivered", "Delivered"
     CANCELLED = "cancelled", "Cancelled"
 
@@ -51,6 +71,7 @@ ACTIVE_STATUSES = (
     ShipmentStatus.AWAITING_PARTNER,
     ShipmentStatus.ASSIGNED,
     ShipmentStatus.OUT_FOR_DELIVERY,
+    ShipmentStatus.IN_TRANSIT,
 )
 
 
@@ -79,6 +100,27 @@ class Shipment(models.Model):
 
     # Snapshots, so later profile/address edits never move a parcel that is already on the road.
     pickup_address = models.CharField(max_length=300, blank=True)
+    # local = one of our riders does pickup + delivery; courier = seller ships it with a courier (any distance).
+    mode = models.CharField(max_length=10, choices=ShipmentMode.choices, default=ShipmentMode.LOCAL, db_index=True)
+    distance_km = models.DecimalField(max_digits=7, decimal_places=1, null=True, blank=True)  # pickup to drop, straight line
+    pickup_source = models.CharField(max_length=10, blank=True)  # "" = seller's pin, "geocoded" = found from the address
+    dest_source = models.CharField(max_length=10, blank=True)    # "" = customer's pin, "geocoded" = found from the address
+    geo_tried_at = models.DateTimeField(null=True, blank=True)
+    courier_name = models.CharField(max_length=60, blank=True)
+    tracking_number = models.CharField(max_length=60, blank=True)
+    tracking_url = models.URLField(max_length=300, blank=True)
+    expected_delivery = models.DateField(null=True, blank=True)
+    courier_shipped_at = models.DateTimeField(null=True, blank=True)
+    # Who pays for this delivery (see ManagedBy). Set when a rider is assigned or a courier is booked.
+    managed_by = models.CharField(max_length=10, choices=ManagedBy.choices, default=ManagedBy.PLATFORM)
+    # Courier delivery verification: the seller claims delivery with proof, the customer confirms (or disputes), then it completes.
+    delivery_claimed_at = models.DateTimeField(null=True, blank=True)
+    delivery_proof_url = models.URLField(max_length=500, blank=True)
+    delivery_claim_note = models.CharField(max_length=300, blank=True)
+    customer_confirmed_at = models.DateTimeField(null=True, blank=True)
+    delivery_disputed_at = models.DateTimeField(null=True, blank=True)
+    dispute_reason = models.CharField(max_length=300, blank=True)
+    last_accuracy_m = models.FloatField(null=True, blank=True)  # GPS accuracy of the latest accepted ping
     pickup_lat = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     pickup_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     dest_address = models.CharField(max_length=500, blank=True)
@@ -86,6 +128,20 @@ class Shipment(models.Model):
     dest_lng = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
 
     eta = models.DateTimeField(null=True, blank=True)
+
+    # --- Central delivery management -------------------------------------------------------------
+    # The seller packed the parcel and handed it over for pickup. SmartCart (admin) takes it from here.
+    ready_for_pickup_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    # What SmartCart paid the courier for this parcel, and when/how it was settled.
+    courier_cost = models.DecimalField(max_digits=9, decimal_places=2, default=0)
+    courier_paid_at = models.DateTimeField(null=True, blank=True)
+    courier_payment_ref = models.CharField(max_length=120, blank=True)
+    # Cash on delivery: the cash the rider/courier collects must come back to SmartCart.
+    cod_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    cod_remitted_at = models.DateTimeField(null=True, blank=True)
+    cod_remit_ref = models.CharField(max_length=120, blank=True)
+    # What the seller is charged for SmartCart handling the delivery (from the platform setting when it is delivered).
+    seller_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
 
     # The customer reads this out at the door; the partner types it in to complete the delivery.
     # What the partner earns for this parcel, fixed when it is delivered (from the platform setting at that moment).
@@ -154,3 +210,17 @@ class ServiceablePincode(models.Model):
 
     def __str__(self):
         return f"{self.pincode} {self.city}".strip()
+
+
+class PartnerPayout(models.Model):
+    """Money SmartCart has paid to one of its own riders (bank/UPI), recorded by an admin. Owed = fees earned - payouts."""
+
+    partner = models.ForeignKey(DeliveryPartner, on_delete=models.CASCADE, related_name="payouts")
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    reference = models.CharField(max_length=120, blank=True)
+    note = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]

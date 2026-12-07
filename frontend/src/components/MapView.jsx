@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../styles/delivery.css";
+import "../styles/central-delivery.css";
 
 // OpenStreetMap tiles: free, no API key. Please keep the attribution visible.
 export const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -20,7 +21,7 @@ const emojiIcon = (emoji, cls = "") =>
 export const ICONS = {
   destination: () => emojiIcon("🏠", "map-pin-dest"),
   pickup: () => emojiIcon("🏬", "map-pin-pickup"),
-  partner: () => emojiIcon("🛵", "map-pin-partner"),
+  partner: () => L.divIcon({ className: "map-pin map-pin-partner", html: '<i class="pin-ring"></i><span>🛵</span>', iconSize: [52, 52], iconAnchor: [26, 46] }),
   pin: () => emojiIcon("📍", "map-pin-drop"),
 };
 
@@ -57,7 +58,7 @@ const bearing = (a, b) => {
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 };
 
-export default function MapView({ markers = [], trail = [], route = [], height = 360, fitKey = "", className = "" }) {
+export default function MapView({ markers = [], trail = [], route = [], preview = [], height = 360, fitKey = "", className = "" }) {
   const el = useRef(null);
   const map = useLeafletMap(el);
   const layer = useRef(null);
@@ -66,7 +67,11 @@ export default function MapView({ markers = [], trail = [], route = [], height =
   useEffect(() => {
     const m = map.current;
     if (!m) return;
-    if (!layer.current) layer.current = L.layerGroup().addTo(m);
+    // The map can be rebuilt (React dev mode mounts twice): always draw on the live map, never on a removed one.
+    if (!layer.current || !m.hasLayer(layer.current)) {
+      layer.current = L.layerGroup().addTo(m);
+      fitted.current = "";
+    }
     layer.current.clearLayers();
 
     const pts = [];
@@ -80,14 +85,20 @@ export default function MapView({ markers = [], trail = [], route = [], height =
       }
       route.forEach((p) => pts.push(p));
     }
+    if (preview.length > 1) {   // straight line pickup to drop: a quick picture of the trip, not a road route
+      L.polyline(preview, { color: "#64748b", weight: 3, opacity: 0.8, dashArray: "8 8" }).addTo(layer.current);
+    }
     if (trail.length > 1) {
       L.polyline(trail, { color: "#d9341a", weight: 4, opacity: 0.75 }).addTo(layer.current);
     }
     markers.forEach((mk) => {
       if (mk.lat == null || mk.lng == null) return;
       const marker = L.marker([mk.lat, mk.lng], { icon: ICONS[mk.kind]?.() || ICONS.pin(), title: mk.label || "" });
-      if (mk.label) marker.bindTooltip(mk.label, { direction: "top", offset: [0, -28] });
+      if (mk.label) marker.bindTooltip(mk.label, { direction: "top", offset: [0, mk.kind === "partner" ? -40 : -28], permanent: mk.kind === "partner", className: mk.kind === "partner" ? "partner-tip" : "" });
       marker.addTo(layer.current);
+      if (mk.kind === "partner" && mk.accuracy > 40 && mk.accuracy <= 1500) {
+        L.circle([mk.lat, mk.lng], { radius: mk.accuracy, color: "#2563eb", weight: 1, fillColor: "#2563eb", fillOpacity: 0.1, interactive: false }).addTo(layer.current);
+      }
       pts.push([mk.lat, mk.lng]);
     });
 
@@ -96,8 +107,12 @@ export default function MapView({ markers = [], trail = [], route = [], height =
       fitted.current = signature;
       if (pts.length === 1) m.setView(pts[0], 15);
       else m.fitBounds(L.latLngBounds(pts), { padding: [44, 44], maxZoom: 16 });
+    } else {
+      // The partner keeps moving: if they drive out of the visible area, widen the view so they never disappear.
+      const mover = markers.find((mk) => mk.kind === "partner" && mk.lat != null);
+      if (mover && pts.length > 1 && !m.getBounds().contains([mover.lat, mover.lng])) m.fitBounds(L.latLngBounds(pts), { padding: [44, 44], maxZoom: 16 });
     }
-  }, [markers, trail, route, fitKey, map]);
+  }, [markers, trail, route, preview, fitKey, map]);
 
   return <div ref={el} className={`map-box ${className}`} style={{ height }} role="region" aria-label="Map" />;
 }

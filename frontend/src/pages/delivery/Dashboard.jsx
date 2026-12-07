@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link, useOutletContext } from "react-router-dom";
+import AreaCard from "../../components/AreaCard.jsx";
 import Spinner from "../../components/Spinner.jsx";
 import { deliveryApi } from "../../services/shop.js";
 const rs = (n) => `₹${Math.round(Number(n || 0)).toLocaleString("en-IN")}`;
@@ -14,7 +15,8 @@ function Job({ s, hero = false }) {
     <Link to={`/delivery/shipments/${s.id}`} className={`rd-card rd-job ${hero ? "rd-hero" : ""}`}>
       <div className="rd-row"><b>{s.order_code}</b><span className={`rd-pill ${hero ? "" : s.status === "out_for_delivery" ? "" : "warn"}`}>{label}</span></div>
       <span>{s.customer.name} · {s.items.reduce((n, i) => n + i.quantity, 0)} item{s.items.reduce((n, i) => n + i.quantity, 0) === 1 ? "" : "s"}</span>
-      <small className="muted">📍 {s.destination_address}</small>
+      {s.status === "assigned" && <small className="muted">🏬 Pick up from <b>{s.pickup_details?.name}</b>: {s.pickup_details?.address || "address not set"}</small>}
+      <small className="muted">📍 Drop: {s.drop_details?.address || s.destination_address}</small>
       {s.payment.collect_cash && <div className="rd-cash">Collect ₹{s.payment.collect_cash} in cash</div>}
       {hero && <span className="rd-btn light block big">{s.status === "out_for_delivery" ? "Continue delivery" : "Open route"} →</span>}
     </Link>
@@ -22,7 +24,7 @@ function Job({ s, hero = false }) {
 }
 
 export default function RiderHome() {
-  const { me } = useOutletContext();
+  const { me, reloadMe } = useOutletContext();
   const list = useAsync(() => deliveryApi.shipments(), []);
   const stats = useAsync(() => deliveryApi.stats(), []);
 
@@ -47,6 +49,8 @@ export default function RiderHome() {
         <div className="rd-tile"><b>{t ? rs(t.earnings) : "–"}</b><small>Earned today</small></div>
         <div className="rd-tile"><b>{t ? rs(t.cash) : "–"}</b><small>Cash collected</small></div>
       </div>
+
+      {!me.area_set && <AreaCard me={me} onSaved={reloadMe} highlight />}
 
       {!me.is_available && <div className="rd-card"><b>You're off duty</b><small className="muted">Turn on duty (top right) so sellers can assign parcels to you.</small></div>}
 

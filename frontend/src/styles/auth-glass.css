@@ -86,6 +86,22 @@
 .gl-link{display:block;margin:1rem auto 0;background:none;border:0;color:rgba(255,255,255,.65);cursor:pointer;font:inherit;font-weight:600}
 .gl-link:hover{color:#fff}
 
+/* select + two-column rows (delivery partner application) */
+.gl-card select{width:100%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);color:#fff;border-radius:14px;padding:.8rem 1rem;font:inherit;appearance:none;-webkit-appearance:none;cursor:pointer;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%23FFB020' stroke-width='2' stroke-linecap='round'/></svg>");background-repeat:no-repeat;background-position:right 1rem center;padding-right:2.4rem;transition:border-color .15s,box-shadow .15s,background-color .15s}
+.gl-card select:focus{outline:0;border-color:#FFB020;box-shadow:0 0 0 3px rgba(255,176,32,.22)}
+.gl-card select option{background:#1d2030;color:#fff}
+.gl-row2{display:grid;grid-template-columns:1fr 1fr;gap:0 .8rem}
+.gl-card-wide{padding-bottom:1.8rem}
+.gl-card input:not([type=checkbox]):not([type=radio]).gl-otp{text-align:center;letter-spacing:.5rem;font-size:1.5rem;font-weight:700}
+.gl-card .gl-hint{margin:-.4rem 0 1rem;font-size:.8rem;color:rgba(255,255,255,.55)}
+.gl-card .gl-done{text-align:center;display:grid;gap:.8rem;justify-items:center}
+.gl-card .gl-done .gl-tick{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:1.8rem;background:rgba(70,200,120,.16);border:1px solid rgba(90,220,140,.45);color:#7CE6A6}
+.gl-card .gl-done p{margin:0;color:rgba(255,255,255,.72);line-height:1.55}
+.gl-card .btn-link-light{display:block;text-align:center;margin-top:.7rem}
+.gl-card .btn-primary{display:inline-flex;align-items:center;gap:.4rem;text-decoration:none}
+.gl-card a.btn-primary{color:#fff}
+@media(max-width:480px){.gl-row2{grid-template-columns:1fr}}
+
 @media(max-width:960px){
   .gl-main{grid-template-columns:minmax(0,1fr);justify-items:center}
   .gl-brand{display:none}

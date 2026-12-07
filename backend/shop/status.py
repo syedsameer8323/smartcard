@@ -40,7 +40,7 @@ EMAIL_EVENTS = {
 # In-app wording for each order-level status change.
 APP_MESSAGES = {
     "confirmed": ("Order confirmed", "Your order {code} was confirmed by the seller."),
-    "shipped": ("Order shipped", "Your order {code} is on its way."),
+    "shipped": ("Order packed", "Your order {code} is packed and ready. SmartCart is arranging pickup and delivery."),
     "out_for_delivery": ("Out for delivery", "Your order {code} is out for delivery. Track it on the map."),
     "delivered": ("Order delivered", "Your order {code} was delivered. How was it? You can rate the items."),
     "cancelled": ("Order cancelled", "Your order {code} was cancelled."),

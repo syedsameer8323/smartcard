@@ -78,7 +78,7 @@ export const FAQS = [
     question: "Are there shipping charges?",
     keywords: ["shipping", "shipping fee", "delivery charge", "delivery fee", "free delivery", "free shipping", "charges"],
     answer:
-      "Shipping is currently free on SmartCart orders. Your checkout summary shows the exact subtotal, discount, shipping and total before you pay.",
+      "Shipping is always free on SmartCart orders, whatever you buy. SmartCart arranges and pays for the delivery. Your checkout summary shows the exact subtotal, discount and total before you pay.",
     related: ["delivery", "payment"],
   },
   {

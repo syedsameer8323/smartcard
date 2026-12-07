@@ -477,14 +477,14 @@ export default function Checkout() {
                 </span>
                 <span className="pay-card-check" aria-hidden="true" />
               </button>
-              <button type="button" className={`pay-card ${form.payment_method === "upi_qr" ? "active" : ""}`} onClick={() => selectMethod("upi_qr")}>
+              {/* <button type="button" className={`pay-card ${form.payment_method === "upi_qr" ? "active" : ""}`} onClick={() => selectMethod("upi_qr")}>
                 <span className="pay-card-icon"><IconQr /></span>
                 <span className="pay-card-body">
                   <b>Scan &amp; Pay</b>
                   <small>Scan a QR code using your preferred UPI application.</small>
                 </span>
                 <span className="pay-card-check" aria-hidden="true" />
-              </button>
+              </button> */}
             </div>
             {formError && <p className="field-error" role="alert">{formError}</p>}
           </div>

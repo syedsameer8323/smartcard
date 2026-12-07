@@ -175,17 +175,27 @@ class PublicBannerListView(APIView):
 class SettingSerializer(serializers.ModelSerializer):
     class Meta:
         model = PlatformSetting
-        fields = ("shipping_fee", "free_shipping_above", "gst_percent", "return_window_days", "delivery_partner_fee")
-        extra_kwargs = {"delivery_partner_fee": {"required": False}}
+        fields = ("shipping_fee", "free_shipping_above", "gst_percent", "return_window_days", "delivery_partner_fee", "local_delivery_km",
+                  "auto_assign_partners", "seller_logistics_fee")
+        # Shipping is always free for customers, so these two are fixed at 0 and cannot be changed any more.
+        read_only_fields = ("shipping_fee", "free_shipping_above")
+        extra_kwargs = {"delivery_partner_fee": {"required": False}, "local_delivery_km": {"required": False},
+                        "auto_assign_partners": {"required": False}, "seller_logistics_fee": {"required": False}}
 
-    def validate_shipping_fee(self, v):
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["shipping_fee"] = "0.00"
+        data["free_shipping_above"] = "0.00"
+        return data
+
+    def validate_seller_logistics_fee(self, v):
         if not (Decimal("0") <= v <= Decimal("1000")):
-            raise serializers.ValidationError("Shipping fee must be between 0 and 1000.")
+            raise serializers.ValidationError("The seller delivery fee must be between 0 and 1000.")
         return v
 
-    def validate_free_shipping_above(self, v):
-        if v < 0:
-            raise serializers.ValidationError("Cannot be negative.")
+    def validate_local_delivery_km(self, v):
+        if not (5 <= v <= 300):
+            raise serializers.ValidationError("Local delivery distance must be between 5 and 300 km.")
         return v
 
     def validate_delivery_partner_fee(self, v):
@@ -202,6 +212,20 @@ class SettingSerializer(serializers.ModelSerializer):
         if not (Decimal("0") <= v <= Decimal("40")):
             raise serializers.ValidationError("GST must be between 0 and 40 percent.")
         return v
+
+
+class PublicSettingSerializer(serializers.ModelSerializer):
+    """Only what the storefront needs. Internal delivery costs and switches are never sent to customers."""
+
+    class Meta:
+        model = PlatformSetting
+        fields = ("shipping_fee", "free_shipping_above", "gst_percent", "return_window_days")
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data["shipping_fee"] = "0.00"
+        data["free_shipping_above"] = "0.00"
+        return data
 
 
 class AdminSettingsView(APIView):
@@ -228,4 +252,4 @@ class PublicStoreSettingsView(APIView):
     authentication_classes = []
 
     def get(self, request):
-        return Response(SettingSerializer(PlatformSetting.load()).data)
+        return Response(PublicSettingSerializer(PlatformSetting.load()).data)

@@ -348,3 +348,8 @@ DELIVERY_OTP_MAX_ATTEMPTS = int(os.environ.get("DELIVERY_OTP_MAX_ATTEMPTS", "5")
 
 # Driving directions for delivery partners: any OSRM-compatible server. The public demo server is for testing only.
 ROUTING_BASE_URL = os.environ.get("ROUTING_BASE_URL", "https://router.project-osrm.org")
+
+# Address -> coordinates fallback for orders without a pinned map location (free OpenStreetMap Nominatim; light use only).
+GEOCODER_BASE_URL = os.environ.get("GEOCODER_BASE_URL", "https://nominatim.openstreetmap.org")
+GEOCODER_USER_AGENT = os.environ.get("GEOCODER_USER_AGENT", "SmartCart/1.0 (order delivery)")
+GEOCODER_ENABLED = "test" not in sys.argv  # never call the real geocoder from the test suite

@@ -260,7 +260,8 @@ class MarketingTests(Base):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.client.put("/api/admin/settings/", {"shipping_fee": "40", "free_shipping_above": "0", "gst_percent": "99"}, format="json").status_code, 400)
         setting = PlatformSetting.load()
-        self.assertEqual(setting.shipping_for(Decimal("499.99")), Decimal("40.00"))
+        # SmartCart promises free shipping: the old fee settings are ignored and customers are never charged.
+        self.assertEqual(setting.shipping_for(Decimal("499.99")), Decimal("0.00"))
         self.assertEqual(setting.shipping_for(Decimal("500.00")), Decimal("0.00"))
         self.client.force_authenticate(None)
         self.assertEqual(self.client.get("/api/store-settings/").data["gst_percent"], "18.00")

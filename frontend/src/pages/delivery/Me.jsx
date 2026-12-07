@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
+import AreaCard from "../../components/AreaCard.jsx";
 import Avatar from "../../components/Avatar.jsx";
 import DeleteAccountPanel from "../../components/DeleteAccountPanel.jsx";
 import PasswordInput from "../../components/PasswordInput.jsx";
@@ -63,6 +64,8 @@ export default function RiderProfile() {
         <button className="rd-btn soft" disabled={busy === "det"}>Save details</button>
       </form>
 
+      <AreaCard me={me} onSaved={reloadMe} />
+
       <form className="rd-card" onSubmit={(e) => { e.preventDefault(); run("pw", async () => { await authApi.changePassword({ current_password: pw.current, new_password: pw.next }); setPw({ current: "", next: "" }); }, "Password changed. Remembered phones were signed out."); }}>
         <h3>Change password</h3>
         <PasswordInput id="rp-cur" label="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" />
@@ -70,7 +73,7 @@ export default function RiderProfile() {
         <button className="rd-btn soft" disabled={busy === "pw" || !pw.current || !pw.next}>Update password</button>
       </form>
 
-      <div className="rd-card"><Link className="rd-btn line block" to="/delivery/activity">Activity history</Link></div>
+      <div className="rd-card"><Link className="rd-btn soft block" to="/delivery/help">🆘 Help &amp; support</Link><Link className="rd-btn line block" to="/delivery/activity">Activity history</Link></div>
       <button className="rd-btn line block" onClick={signOut}>Sign out</button>
       <DeleteAccountPanel />
     </>

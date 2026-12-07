@@ -4,13 +4,10 @@ import api from "../services/api.js";
 const DEFAULTS = { shipping_fee: "0", free_shipping_above: "0", gst_percent: "0" };
 let cached = null;
 
-/** Shipping charge for an amount (after discounts), using the admin's store settings. */
-export function shippingFor(settings, amount) {
-  const fee = Number(settings.shipping_fee) || 0;
-  const threshold = Number(settings.free_shipping_above) || 0;
-  if (fee <= 0) return 0;
-  if (threshold > 0 && amount >= threshold) return 0;
-  return fee;
+/** SmartCart promises free shipping: customers are never charged for delivery, whatever the amount. */
+// eslint-disable-next-line no-unused-vars
+export function shippingFor(_settings, _amount) {
+  return 0;
 }
 
 /** GST that is already inside a GST-inclusive amount. */

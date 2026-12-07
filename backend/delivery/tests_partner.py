@@ -64,12 +64,11 @@ class ApplicationTests(Base):
         self.partner.approval = PartnerApproval.PENDING
         self.partner.save()
         order, _ = make_order(self.cust, self.seller, self.product, status="processing")
-        s = Shipment.objects.create(order=order, seller=self.seller, status="awaiting_partner", delivery_otp="111111")
-        self.client.force_authenticate(self.seller)
-        r = self.client.post(f"/api/seller/shipments/{s.pk}/assign/", {"partner_id": self.partner.pk}, format="json")
+        s = Shipment.objects.create(order=order, seller=self.seller, status="awaiting_partner", delivery_otp="111111",
+                                    pickup_address="Shop, Madhapur", dest_address="12 Rose Street, Hyd")
+        self.client.force_authenticate(self.admin)
+        r = self.client.post(f"/api/admin/delivery/shipments/{s.id}/assign/", {"partner_id": self.partner.pk}, format="json")
         self.assertIn(r.status_code, (400, 422))
-        self.assertNotIn(self.partner.pk, [p["id"] for p in self.client.get("/api/seller/pickup/").data.get("partners", [])])
-
 
 class PasswordAndDeviceTests(Base):
     def test_admin_created_partner_must_set_a_new_password_first(self):

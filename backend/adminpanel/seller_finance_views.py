@@ -25,7 +25,7 @@ def _own_ledger(user):
     profile = ledger_queryset().filter(user=user).first()
     if profile is None:
         return {"commission_rate": "0.00", "gross": "0.00", "returns": "0.00", "commission": "0.00", "net": "0.00",
-                "paid_out": "0.00", "balance": "0.00", "in_progress": "0.00", "store_name": user.name}
+                "paid_out": "0.00", "balance": "0.00", "in_progress": "0.00", "delivery_fees": "0.00", "store_name": user.name}
     return ledger_row(profile)
 
 
@@ -43,6 +43,19 @@ def _delivered(user, params):
     if end:
         qs = qs.filter(delivered_at__lt=end)
     return qs.order_by("-delivered_at", "-id")
+
+
+def _period_delivery_fees(user, params):
+    """What SmartCart charged this seller for delivering parcels in the chosen period (usually 0)."""
+    from delivery.models import Shipment
+
+    qs = Shipment.objects.filter(seller=user, status="delivered")
+    start, end = day_range(params)
+    if start:
+        qs = qs.filter(delivered_at__gte=start)
+    if end:
+        qs = qs.filter(delivered_at__lt=end)
+    return qs.aggregate(t=Sum("seller_fee"))["t"] or ZERO
 
 
 def _returned_by_item(item_ids):
@@ -75,8 +88,10 @@ class SellerEarningsView(APIView):
         returned = _returned_by_item([i.id for i in items])
         rows = [_item_row(i, rate, returned) for i in items]
         total = lambda key: money(sum((Decimal(r[key]) for r in rows), ZERO))  # noqa: E731
+        fees = _period_delivery_fees(request.user, request.query_params)
         period = {"orders": len({i.order_id for i in items}), "units": sum(i.quantity for i in items),
-                  "sales": total("line_total"), "returned": total("returned"), "commission": total("commission"), "net": total("net")}
+                  "sales": total("line_total"), "returned": total("returned"), "commission": total("commission"),
+                  "delivery_fees": money(fees), "net": money(Decimal(total("net")) - fees)}
         payouts = SellerPayout.objects.filter(seller=request.user)[:5]
         return Response({"account": _own_ledger(request.user), "period": period,
                          "recent_payouts": [{"id": p.id, "amount": money(p.amount), "reference": p.reference, "note": p.note,

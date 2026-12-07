@@ -34,6 +34,7 @@ import ShipmentRun from "./pages/delivery/ShipmentRun.jsx";
 import RiderHistory from "./pages/delivery/History.jsx";
 import RiderEarnings from "./pages/delivery/Earnings.jsx";
 import RiderProfile from "./pages/delivery/Me.jsx";
+import RiderHelp from "./pages/delivery/Help.jsx";
 import DeliveryLogin from "./pages/delivery/DeliveryLogin.jsx";
 import DeliveryApply from "./pages/delivery/DeliveryApply.jsx";
 import TrackOrder from "./pages/customer/TrackOrder.jsx";
@@ -143,6 +144,7 @@ export default function App() {
           <Route path="/delivery/activity" element={<Activity />} />
           <Route path="/delivery/history" element={<RiderHistory />} />
           <Route path="/delivery/earnings" element={<RiderEarnings />} />
+          <Route path="/delivery/help" element={<RiderHelp />} />
           <Route path="/delivery/account" element={<RiderProfile />} />
         </Route>
       </Route>

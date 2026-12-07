@@ -1,4 +1,4 @@
-"""Support tickets: customers and sellers raise them, admin staff answer them."""
+"""Support tickets: customers, sellers and delivery partners raise them, admin staff answer them."""
 from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
@@ -23,7 +23,7 @@ MAX_OPEN_TICKETS = 10
 class IsCustomerOrSeller(BasePermission):
     def has_permission(self, request, view):
         u = request.user
-        return bool(u and u.is_authenticated and u.role in (Role.CUSTOMER, Role.SELLER))
+        return bool(u and u.is_authenticated and u.role in (Role.CUSTOMER, Role.SELLER, Role.DELIVERY))
 
 
 class MessageSerializer(serializers.ModelSerializer):
@@ -93,7 +93,8 @@ class TicketListCreateView(APIView):
             raise BusinessError("You have too many open requests. Please wait for replies or close one first.")
         order = None
         if request.data.get("order_id"):
-            lookup = Q(user=user) if user.role == Role.CUSTOMER else Q(items__seller=user)
+            lookup = (Q(user=user) if user.role == Role.CUSTOMER else Q(items__seller=user) if user.role == Role.SELLER
+                      else Q(shipments__partner__user=user))
             order = Order.objects.filter(lookup, pk=request.data["order_id"]).distinct().first()
             if not order:
                 raise BusinessError("We couldn't find that order on your account.")
@@ -136,7 +137,7 @@ class AdminTicketListView(generics.ListAPIView):
         p = self.request.query_params
         if p.get("status") in SupportTicket.Status.values:
             qs = qs.filter(status=p["status"])
-        if p.get("role") in (Role.CUSTOMER, Role.SELLER):
+        if p.get("role") in (Role.CUSTOMER, Role.SELLER, Role.DELIVERY):
             qs = qs.filter(user__role=p["role"])
         q = (p.get("q") or "").strip()
         if q:
@@ -177,6 +178,6 @@ class AdminTicketReplyView(APIView):
         ticket.save(update_fields=["status", "updated_at"])
         if body:
             notify_safely(ticket.user, "info", "Support replied to your request", ticket.subject,
-                          "/seller/support" if ticket.user.role == Role.SELLER else "/support")
+                          {Role.SELLER: "/seller/support", Role.DELIVERY: "/delivery/help"}.get(ticket.user.role, "/support"))
         fresh = SupportTicket.objects.select_related("user", "order").prefetch_related("messages__author").get(pk=pk)
         return Response(TicketDetailSerializer(fresh).data)

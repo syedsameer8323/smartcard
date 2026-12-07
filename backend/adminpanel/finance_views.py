@@ -55,19 +55,27 @@ def ledger_queryset():
         Subquery(ReturnRequest.objects.filter(order_item__seller=OuterRef("user_id"), kind="refund", status="completed")
                  .order_by().values("order_item__seller").annotate(t=Sum("refund_amount")).values("t"), output_field=MONEY),
         Value(ZERO), output_field=MONEY)
+    # What SmartCart charged this seller for delivering their parcels (the platform's delivery fee setting, 0 by default).
+    from delivery.models import Shipment
+    delivery_fees = Coalesce(
+        Subquery(Shipment.objects.filter(seller=OuterRef("user_id"), status="delivered").order_by().values("seller")
+                 .annotate(t=Sum("seller_fee")).values("t"), output_field=MONEY),
+        Value(ZERO), output_field=MONEY)
     return SellerProfile.objects.select_related("user").annotate(
-        delivered_gross=items_total(status="delivered"), in_progress_gross=in_progress, paid_out=paid, returned_total=returned)
+        delivered_gross=items_total(status="delivered"), in_progress_gross=in_progress, paid_out=paid, returned_total=returned,
+        delivery_fee_total=delivery_fees)
 
 
 def ledger_row(profile):
     gross = profile.delivered_gross
     returns = min(profile.returned_total, gross)
     commission = ((gross - returns) * profile.commission_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
-    net = gross - returns - commission
+    delivery_fees = min(profile.delivery_fee_total, gross - returns - commission)
+    net = gross - returns - commission - delivery_fees
     return {
         "id": profile.id, "seller_id": profile.user_id, "store_name": profile.store_name or profile.user.name,
         "name": profile.user.name, "email": profile.user.email, "commission_rate": str(profile.commission_rate),
-        "gross": money(gross), "returns": money(returns), "commission": money(commission), "net": money(net),
+        "gross": money(gross), "returns": money(returns), "commission": money(commission), "delivery_fees": money(delivery_fees), "net": money(net),
         "paid_out": money(profile.paid_out), "balance": money(net - profile.paid_out),
         "in_progress": money(profile.in_progress_gross),
     }

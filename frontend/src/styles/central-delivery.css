@@ -1,0 +1,42 @@
+/* Centrally managed delivery: admin dispatch queue, pickup/drop preview, seller handover list. */
+.dq-list{display:grid;gap:.75rem}
+.dq-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1rem;display:grid;gap:.75rem}
+.dq-card.warn{border-color:var(--amber)}
+.dq-head{display:flex;justify-content:space-between;gap:.6rem;align-items:flex-start;flex-wrap:wrap}
+.dq-route{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+@media (max-width:640px){.dq-route{grid-template-columns:1fr}}
+.dq-place{background:var(--surface-2);border-radius:10px;padding:.65rem .8rem;display:grid;gap:.15rem;min-width:0}
+.dq-place b{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.dq-place span{overflow-wrap:anywhere}
+.dq-flag{display:inline-block;padding:.05rem .45rem;border-radius:99px;font-size:.7rem;font-weight:700;background:var(--amber-bg);color:var(--amber)}
+.dq-flag.bad{background:#fee2e2;color:#b91c1c}
+.dq-actions{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.dq-actions .ctl{max-width:260px}
+.dq-cash{display:inline-block;padding:.15rem .6rem;border-radius:99px;font-weight:700;font-size:.8rem;background:var(--amber-bg);color:var(--amber)}
+.dq-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem}
+.dq-stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;display:grid;gap:.1rem}
+.dq-stat b{font-size:1.3rem}
+.dq-stat small{color:var(--muted)}
+.dq-stat.good b{color:var(--ok)}
+.dq-stat.bad b{color:#b91c1c}
+.dq-steps{display:flex;gap:.4rem;flex-wrap:wrap;margin:0;padding:0;list-style:none}
+.dq-steps li{padding:.2rem .65rem;border-radius:99px;font-size:.78rem;font-weight:600;background:var(--surface-2);color:var(--muted)}
+.dq-steps li.done{background:var(--ok);color:#fff}
+.dq-steps li.now{background:var(--brand);color:#fff}
+.pd-card{display:grid;gap:.6rem}
+.pd-step{display:grid;grid-template-columns:2rem 1fr;gap:.6rem;align-items:start}
+.pd-dot{width:2rem;height:2rem;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff}
+.pd-dot.p{background:#2563eb}
+.pd-dot.d{background:#16a34a}
+.pd-links{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.3rem}
+
+/* Delivery partner pin: big, brand-coloured, pulsing, with the name always visible. */
+.map-pin-partner{width:52px;height:52px}
+.map-pin-partner span{position:relative;z-index:2;width:46px;height:46px;font-size:1.5rem;background:var(--brand);border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+.map-pin-partner .pin-ring{position:absolute;left:3px;top:3px;width:46px;height:46px;border-radius:50%;background:var(--brand);opacity:.35;z-index:1;animation:pinRing 1.8s ease-out infinite}
+@keyframes pinRing{from{transform:scale(1);opacity:.45}to{transform:scale(2.2);opacity:0}}
+@media (prefers-reduced-motion:reduce){.map-pin-partner .pin-ring{animation:none}}
+.partner-tip{background:var(--brand);color:#fff;border:0;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.partner-tip:before{border-top-color:var(--brand)!important}
+.map-legend{display:flex;gap:1rem;flex-wrap:wrap;font-size:.8rem;color:var(--muted);margin-top:.5rem}
+.map-legend .lg-line{display:inline-block;width:18px;height:0;border-top:3px solid #d9341a;vertical-align:middle}

@@ -27,6 +27,10 @@ export default function Landing() {
   // sellers get their own door, so a new seller never has to guess where to begin
   const sellTo = isAuthenticated ? (user?.role === "seller" ? "/seller" : startTo) : "/register?as=seller";
 
+  // riders: signed-in riders go to their dashboard, everyone else to the application form
+  const isRider = isAuthenticated && user?.role === "delivery";
+  const rideTo = isRider ? "/delivery" : "/delivery/apply";
+
   const cats = useCategoryShowcase();
   const offers = useAsync(() => catalogApi.activeOffers(), []);
   const fresh = useAsync(() => catalogApi.products({ sort: "newest", page_size: 8 }), []);
@@ -43,7 +47,8 @@ export default function Landing() {
           title={<>Good finds.<br /><span className="grad-text">Smarter choices.</span></>}
           text="Discover everyday essentials, thoughtful upgrades and new favourites — all in one place, shipped free and tracked end to end."
           primary={{ label: isCustomer ? "Explore the store" : isAuthenticated ? "Go to dashboard" : "Start shopping", to: isAuthenticated ? startTo : "/register" }}
-          secondary={isAuthenticated ? null : { label: "Sell on SmartCart", to: "/register?as=seller" }}
+          secondary={isAuthenticated ? (isRider ? { label: "Rider dashboard", to: "/delivery" } : null) : { label: "Sell on SmartCart", to: "/register?as=seller" }}
+          tertiary={isAuthenticated ? null : { label: "Become a delivery partner", to: "/delivery/apply" }}
           products={items}
           offer={offers.data?.offers?.[0]}
           facts={[
@@ -54,7 +59,7 @@ export default function Landing() {
         />
 
         <Marquee items={categories.map((c) => c.name)} />
-        <EntryPanels products={items} shopTo={isAuthenticated ? shopTo : "/register"} sellTo={sellTo} signedIn={isAuthenticated} />
+        <EntryPanels products={items} shopTo={isAuthenticated ? shopTo : "/register"} sellTo={sellTo} rideTo={rideTo} isRider={isRider} signedIn={isAuthenticated} />
 
         {categories.length > 0 && (
           <section className="sec" id="collections">

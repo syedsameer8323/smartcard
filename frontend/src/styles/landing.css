@@ -95,6 +95,24 @@
 .lx-panel-art:empty{background:radial-gradient(circle at 78% 22%,rgba(255,176,32,.28),transparent 45%)}
 .lx-paths-note{margin:1.4rem 0 0;text-align:center;color:var(--muted)}
 
+/* third door: delivery partners (teal, full width) */
+.lx-ghost-ride{gap:.55rem;border-color:rgba(45,212,191,.45);background:rgba(20,184,166,.1)}
+.lx-ghost-ride:hover{background:rgba(20,184,166,.22);border-color:rgba(94,234,212,.8)}
+.lx-ride-dot{width:8px;height:8px;border-radius:50%;background:#2DD4BF;box-shadow:0 0 10px #2DD4BF}
+.lx-panel-ride{margin-top:1.5rem;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1.5rem 2rem;min-height:0;height:auto;padding:2rem 2.2rem;background:linear-gradient(150deg,#10231F,#0A1413);border-color:rgba(45,212,191,.22)}
+.lx-panel-ride::before{background:radial-gradient(60% 120% at 90% 0%,rgba(20,184,166,.4),transparent 65%)}
+.lx-panel-ride h3{max-width:26rem;font-size:clamp(1.6rem,2.6vw,2.2rem)}
+.lx-ride-copy{display:grid;gap:.9rem;position:relative;z-index:1;max-width:34rem}
+.lx-ride-actions{margin:0;display:flex;gap:.8rem;flex-wrap:wrap;align-items:center;position:relative;z-index:1}
+.lx-ride-art{position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden}
+.lx-ride-art i{position:absolute;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,rgba(94,234,212,.55),transparent);animation:lx-ride 7s linear infinite}
+.lx-ride-art i:nth-child(1){top:28%;width:38%;left:-40%}
+.lx-ride-art i:nth-child(2){top:58%;width:52%;left:-55%;animation-delay:-3s}
+.lx-ride-art i:nth-child(3){top:80%;width:30%;left:-35%;animation-delay:-5s}
+@keyframes lx-ride{to{transform:translateX(330%)}}
+@media(max-width:960px){.lx-panel-ride{flex-direction:column;align-items:flex-start;padding:1.8rem}}
+@media(prefers-reduced-motion:reduce){.lx-ride-art i{animation:none}}
+
 @media(max-width:960px){
   .lx-layout{grid-template-columns:minmax(0,1fr);gap:2rem}
   .lx-stage{height:430px}

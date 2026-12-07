@@ -29,7 +29,7 @@ const TABS = [
 const NEXT = {
   pending: ["confirmed", "Confirm order"],
   confirmed: ["processing", "Start processing"],
-  processing: ["shipped", "Mark shipped"],
+  processing: ["shipped", "Packed · ready for pickup"],
   shipped: ["out_for_delivery", "Mark out for delivery"],
   out_for_delivery: ["delivered", "Mark delivered"],
 };
@@ -226,7 +226,7 @@ export default function Orders() {
                     <td className="right nowrap">
                       {o.has_shipment && ["shipped", "out_for_delivery"].includes(o.status) && (
                         <Link to="/seller/deliveries" className="btn btn-outline btn-sm">
-                          Manage delivery
+                          Pickup status
                         </Link>
                       )}
 

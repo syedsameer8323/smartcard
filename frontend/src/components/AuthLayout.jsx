@@ -12,7 +12,7 @@ const POINTS = ["Free, tracked delivery on every order", "Secure payments, clear
  * Sign-in / sign-up shell: a dark scene with the store's own product photos softly blurred behind a
  * frosted-glass card. (Drop /public/landing/auth-bg.jpg in to add a photograph behind everything.)
  */
-export default function AuthLayout({ title, subtitle, children, footer }) {
+export default function AuthLayout({ title, subtitle, children, footer, kicker, heading, blurb, points, wide }) {
   useStorefrontTheme();
   const [shots, setShots] = useState([]);
   useEffect(() => {
@@ -38,12 +38,12 @@ export default function AuthLayout({ title, subtitle, children, footer }) {
         </header>
         <div className="gl-main">
           <section className="gl-brand">
-            <span className="gl-kicker">Welcome to SmartCart</span>
-            <h2>Shop at the <em>speed of now.</em></h2>
-            <p>Thoughtful finds from sellers we trust, with every order tracked from the shelf to your door.</p>
-            <ul className="gl-points">{POINTS.map((t) => <li key={t}><i aria-hidden="true">✓</i>{t}</li>)}</ul>
+            <span className="gl-kicker">{kicker || "Welcome to SmartCart"}</span>
+            <h2>{heading || <>Shop at the <em>speed of now.</em></>}</h2>
+            <p>{blurb || "Thoughtful finds from sellers we trust, with every order tracked from the shelf to your door."}</p>
+            <ul className="gl-points">{(points || POINTS).map((t) => <li key={t}><i aria-hidden="true">✓</i>{t}</li>)}</ul>
           </section>
-          <section className="gl-card" aria-labelledby="gl-title">
+          <section className={`gl-card${wide ? " gl-card-wide" : ""}`} aria-labelledby="gl-title">
             <h1 id="gl-title">{title}</h1>
             <p className="gl-sub">{subtitle}</p>
             {children}

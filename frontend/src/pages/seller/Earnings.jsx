@@ -60,7 +60,7 @@ export default function Earnings() {
               <Stat label="In progress" value={money(a.in_progress)} hint="Orders not delivered yet" />
               <Stat label="Commission rate" value={`${Number(a.commission_rate)}%`} hint="Taken from delivered sales" />
             </div>
-            <p className="muted earn-note">Earnings count only <b>delivered</b> items. Returns that were refunded are taken off your sales before commission. Your balance is what's left after commission and payouts.</p>
+            <p className="muted earn-note">Earnings count only <b>delivered</b> items. Returns that were refunded are taken off your sales before commission. Delivery is arranged and paid for by SmartCart, so customers pay no shipping. Your balance is what's left after commission{Number(a.delivery_fees) > 0 ? ", the SmartCart delivery fee" : ""} and payouts.</p>
           </>
         )}
 
@@ -82,6 +82,7 @@ export default function Earnings() {
               <span>Sales <b>{money(p.sales)}</b></span>
               {Number(p.returned) > 0 && <span>Refunded <b>−{money(p.returned)}</b></span>}
               <span>Commission <b>−{money(p.commission)}</b></span>
+              {Number(p.delivery_fees) > 0 && <span>SmartCart delivery <b>−{money(p.delivery_fees)}</b></span>}
               <span>You keep <b className="good">{money(p.net)}</b></span>
             </div>}
             {items.error ? <EmptyState icon="alert" title="Couldn't load" text={items.error} action={<button className="btn btn-primary" onClick={items.reload}>Try again</button>} />

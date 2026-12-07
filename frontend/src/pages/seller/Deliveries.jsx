@@ -6,6 +6,7 @@ import { parseApiError } from "../../services/api.js";
 import { sellerApi } from "../../services/shop.js";
 import { useAsync } from "../../utils/hooks.js";
 import "../../styles/delivery.css";
+import "../../styles/central-delivery.css";
 
 function PickupCard() {
   const toast = useToast();
@@ -48,13 +49,33 @@ function PickupCard() {
   );
 }
 
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+
+/** Where a parcel is on its way from the seller's shelf to the customer's door. */
+function steps(s) {
+  const left = ["out_for_delivery", "in_transit", "delivered"].includes(s.status);
+  const assigned = left || s.status === "assigned";
+  const courier = s.mode === "courier";
+  return [
+    ["Packed and ready", true, s.status === "awaiting_partner" && !courier],
+    [courier ? "Courier booked" : "Rider assigned", assigned, s.status === "awaiting_partner" && courier],
+    ["Picked up", left, s.status === "assigned"],
+    ["Delivered", s.status === "delivered", s.status === "out_for_delivery" || s.status === "in_transit"],
+  ];
+}
+
+function whoCollects(s) {
+  if (s.status === "awaiting_partner") return "SmartCart is arranging a rider or courier. You'll be told when someone is on the way.";
+  if (s.status === "assigned") return `${s.partner?.name || "A SmartCart rider"} is coming to collect this parcel. Keep it packed and ready.`;
+  if (s.status === "out_for_delivery") return `${s.partner?.name || "The rider"} collected it and is delivering it now.`;
+  if (s.status === "in_transit") return "Collected by a courier arranged by SmartCart.";
+  if (s.status === "delivered") return "Delivered to the customer.";
+  return "";
+}
+
 export default function Deliveries() {
-  const toast = useToast();
   const res = useAsync(() => sellerApi.shipments(), []);
   const rows = res.data?.results || [];
-  const partners = res.data?.partners || [];
-  const [busyId, setBusyId] = useState(null);
-  const [choice, setChoice] = useState({});
 
   // Keep statuses fresh while the page is open.
   useEffect(() => {
@@ -63,71 +84,53 @@ export default function Deliveries() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const assign = async (s) => {
-    const pid = choice[s.id] || s.partner?.id;
-    if (!pid) return toast.error("Choose a delivery partner first.");
-    setBusyId(s.id);
-    try {
-      await sellerApi.assignShipment(s.id, Number(pid));
-      toast.success("Delivery partner assigned.");
-      res.reload();
-    } catch (e) {
-      toast.error(parseApiError(e).message);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
   return (
     <>
-      <PageHeader title="Deliveries" subtitle="Assign a delivery partner to each shipped parcel" />
+      <PageHeader title="Pickups & delivery" subtitle="You pack and hand over. SmartCart picks up and delivers, and pays for the delivery." />
+      <section className="panel pad" style={{ marginBottom: "1rem" }}>
+        <b>How it works</b>
+        <ol className="muted small" style={{ margin: ".4rem 0 0", paddingLeft: "1.2rem" }}>
+          <li>Confirm the order, pack it, then mark it <b>Packed · ready for pickup</b> in Orders.</li>
+          <li>SmartCart is told straight away and sends a delivery partner (or books a courier for far-away parcels).</li>
+          <li>Hand the parcel over to whoever arrives. Delivery and shipping are free for you and your customer's order.</li>
+        </ol>
+      </section>
       <section className="panel flush">
         {res.error ? (
-          <EmptyState icon="alert" title="Couldn't load deliveries" text={res.error} action={<button className="btn btn-primary" onClick={res.reload}>Try again</button>} />
+          <EmptyState icon="alert" title="Couldn't load pickups" text={res.error} action={<button className="btn btn-primary" onClick={res.reload}>Try again</button>} />
         ) : res.loading && !res.data ? (
           <div className="pad"><Skeleton className="sk-hero" /></div>
         ) : rows.length === 0 ? (
-          <EmptyState icon="truck" title="No shipments yet" text="When you mark an order item as shipped, a shipment appears here for you to assign." />
+          <EmptyState icon="truck" title="No parcels yet" text="When you mark an order item as packed and ready, it appears here and SmartCart arranges the pickup." />
         ) : (
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Order</th><th>Items</th><th>Status</th><th>Delivery partner</th><th /></tr></thead>
+              <thead><tr><th>Order</th><th>Items</th><th>Progress</th></tr></thead>
               <tbody>
-                {rows.map((s) => {
-                  const locked = !["awaiting_partner", "assigned"].includes(s.status);
-                  return (
-                    <tr key={s.id}>
-                      <td><b>{s.order_code}</b><small className="muted block">{s.customer_name}</small></td>
-                      <td className="wrap">{s.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}</td>
-                      <td>
-                        <StatusBadge status={s.status} />
-                        {s.status === "out_for_delivery" && s.eta && <small className="muted block">ETA {new Date(s.eta).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}</small>}
-                      </td>
-                      <td>
-                        {locked ? (
-                          <span>{s.partner?.name || "—"}</span>
-                        ) : (
-                          <select className="ctl" aria-label={`Partner for ${s.order_code}`} value={choice[s.id] ?? s.partner?.id ?? ""} onChange={(e) => setChoice({ ...choice, [s.id]: e.target.value })}>
-                            <option value="">Select a partner…</option>
-                            {partners.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.active_shipments} active</option>)}
-                          </select>
-                        )}
-                      </td>
-                      <td className="right nowrap">
-                        {!locked && <button className="btn btn-primary btn-sm" disabled={busyId === s.id} onClick={() => assign(s)}>{s.partner ? "Reassign" : "Assign"}</button>}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {rows.map((s) => (
+                  <tr key={s.id}>
+                    <td><b>{s.order_code}</b><small className="muted block">{s.customer_name}</small>
+                      {s.ready_for_pickup_at && <small className="muted block">Ready {when(s.ready_for_pickup_at)}</small>}</td>
+                    <td className="wrap">{s.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}</td>
+                    <td>
+                      <StatusBadge status={s.status} />
+                      <ul className="dq-steps" style={{ marginTop: ".4rem" }}>
+                        {steps(s).map(([label, done, now]) => <li key={label} className={done ? "done" : now ? "now" : ""}>{done ? "✓ " : ""}{label}</li>)}
+                      </ul>
+                      <small className="block" style={{ marginTop: ".35rem" }}>{whoCollects(s)}</small>
+                      {s.courier && <small className="muted block">{s.courier.name} · {s.courier.tracking_number}{s.courier.tracking_url && <> · <a href={s.courier.tracking_url} target="_blank" rel="noreferrer">track</a></>}</small>}
+                      {s.status === "in_transit" && s.claim && !s.claim.disputed_at && <small className="muted block">The courier shows it delivered. Waiting for the customer to confirm.</small>}
+                      {s.status === "in_transit" && s.claim?.disputed_at && <small className="block" style={{ color: "var(--err)" }}>The customer says it hasn't arrived. SmartCart is looking into it.</small>}
+                      {s.status === "awaiting_partner" && !s.pickup_details?.point && !s.pickup_details?.address && <small className="block" style={{ color: "var(--err)" }}>Set your pickup location below so the rider can find you.</small>}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
         )}
       </section>
-      {!res.loading && partners.length === 0 && rows.length > 0 && (
-        <p className="muted small">No delivery partners are on duty right now. Ask SmartCart support to onboard or enable one.</p>
-      )}
-      <PickupCard />
+      <div style={{ marginTop: "1rem" }}><PickupCard /></div>
     </>
   );
 }
