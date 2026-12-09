@@ -1,5 +1,6 @@
 """Return / replacement endpoints for customers and sellers."""
 from django.db import transaction
+from shop.dblocks import lock_rows
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
@@ -71,7 +72,7 @@ class CustomerReturnPayoutView(APIView):
     @transaction.atomic
     def post(self, request, pk):
         from .refund_flow import clean_payout, set_payout_details
-        rr = get_object_or_404(ReturnRequest.objects.select_for_update().select_related("order_item__order"), pk=pk, user=request.user)
+        rr = get_object_or_404(lock_rows(ReturnRequest.objects.select_related("order_item__order")), pk=pk, user=request.user)
         if rr.kind != "refund" or rr.order_item.order.payment_method != "cod":
             raise BusinessError("Only cash-on-delivery refunds need payout details. Online payments go back to the original payment method.")
         if rr.status in ("rejected", "cancelled"):

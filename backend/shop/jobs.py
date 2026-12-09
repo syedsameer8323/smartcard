@@ -10,6 +10,7 @@ from datetime import timedelta
 
 from django.core.management import call_command
 from django.db import transaction
+from shop.dblocks import lock_rows
 from django.utils import timezone
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -67,7 +68,7 @@ def _expire_one(order_id, now=None):
         if payment_id:
             settle_payment(order, payment_id, amount_paise=int(order.total * 100), source="expiry-check")
             return "paid"
-        items = list(order.items.select_for_update().select_related("product", "seller"))
+        items = list(lock_rows(order.items.select_related("product", "seller")))
         active = [i for i in items if i.status != "cancelled"]
         if not active:
             return "gone"

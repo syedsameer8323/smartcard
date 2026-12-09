@@ -6,6 +6,7 @@ import os
 from .cancellation import CUSTOMER_REASONS, cancel_items, customer_cancel_block
 from .email_notifications import schedule_order_notification
 from django.db import transaction
+from shop.dblocks import lock_rows
 from django.db.models import F
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -307,7 +308,7 @@ class CustomerOrderCancelView(APIView):
         note = str(request.data.get("note") or "").strip()[:300]
 
         order = get_object_or_404(Order.objects.select_for_update(), pk=pk, user=request.user)
-        items = list(order.items.select_for_update().select_related("product", "seller"))
+        items = list(lock_rows(order.items.select_related("product", "seller")))
         blocked = customer_cancel_block(order, items)
         if blocked:
             raise BusinessError(blocked)

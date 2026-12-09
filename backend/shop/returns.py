@@ -9,6 +9,7 @@ import logging
 from datetime import timedelta
 
 from django.db import transaction
+from shop.dblocks import lock_rows
 from django.utils import timezone
 
 from adminpanel.models import PlatformSetting
@@ -69,7 +70,7 @@ def return_info(item, window_days, requests):
 
 @transaction.atomic
 def create_request(user, item_id, kind, reason, note):
-    item = OrderItem.objects.select_for_update().select_related("order", "seller").filter(pk=item_id, order__user=user).first()
+    item = lock_rows(OrderItem.objects.select_related("order", "seller")).filter(pk=item_id, order__user=user).first()
     if item is None:
         raise BusinessError("Order item not found.")
     if kind not in ReturnRequest.Kind.values:
@@ -108,7 +109,7 @@ def apply_action(rr_id, action, note="", *, seller=None):
     """Move a request forward. `seller` limits the request to that seller's items (None = admin)."""
     if action not in ACTIONS:
         raise BusinessError("Unknown action.")
-    rr = ReturnRequest.objects.select_for_update().select_related("order_item__order", "user").filter(pk=rr_id).first()
+    rr = lock_rows(ReturnRequest.objects.select_related("order_item__order", "user")).filter(pk=rr_id).first()
     if rr is None or (seller is not None and rr.order_item.seller_id != seller.id):
         raise BusinessError("Request not found.")
     allowed, new_status = ACTIONS[action]

@@ -1,6 +1,7 @@
 from datetime import datetime, time, timedelta
 
 from django.db import transaction
+from .dblocks import lock_rows
 from django.db.models import (
     DecimalField,
     ExpressionWrapper,
@@ -223,9 +224,7 @@ class SellerOrderUpdateView(APIView):
     @transaction.atomic
     def patch(self, request, pk):
         item = get_object_or_404(
-            seller_items(request.user).select_for_update(
-                of=("self",)
-            ),
+            lock_rows(seller_items(request.user)),
             pk=pk,
         )
 
