@@ -6,6 +6,7 @@ import { adminApi } from "../../services/admin.js";
 import { useAsync, useDebounced } from "../../utils/hooks.js";
 import { money, shortDate } from "../../utils/format.js";
 import { PAY } from "./Orders.jsx";
+import PaymentsHealth from "../../components/PaymentsHealth.jsx";
 
 const Stat = ({ label, value, hint }) => <div className="stat"><div><small>{label}</small><b>{value}</b>{hint && <em>{hint}</em>}</div></div>;
 
@@ -22,10 +23,11 @@ export default function Payments() {
   return (
     <>
       <PageHeader title="Payments" subtitle="Online payments, cash on delivery and refunds" />
+      <PaymentsHealth isSuper />
       {s && <div className="stat-grid">
         <Stat label="Paid online" value={money(s.paid)} />
         <Stat label="Cash collected" value={money(s.cod_collected)} hint={`${money(s.cod_pending)} still to collect`} />
-        <Stat label="Refunded" value={money(s.refunded)} />
+        <Stat label="Refunds issued" value={money(s.refunded)} hint="Promised to customers. See Payment health for what was actually sent." />
         <Stat label="Needs a look" value={`${s.failed_count} failed`} hint={`${s.abandoned_count} abandoned`} />
       </div>}
       <section className="panel flush">

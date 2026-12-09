@@ -71,7 +71,7 @@ def _commission(amount, rate):
 def _item_row(item, rate, returned):
     line = item.price * item.quantity
     back = min(returned.get(item.id, ZERO), line)
-    fee = _commission(line - back, rate)
+    fee = _commission(line - back, item.commission_rate if item.commission_rate is not None else rate)
     return {"id": item.id, "delivered_at": item.delivered_at.isoformat() if item.delivered_at else None,
             "order_code": item.order.code, "name": item.name, "quantity": item.quantity, "line_total": money(line),
             "returned": money(back), "commission": money(fee), "net": money(line - back - fee)}

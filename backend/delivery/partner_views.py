@@ -163,7 +163,7 @@ class PartnerStatsView(APIView):
             row[1] += fee
         week = [{"date": str(week_start.date() + timedelta(days=i)), "deliveries": by_day.get(week_start.date() + timedelta(days=i), [0, 0])[0],
                  "earnings": float(by_day.get(week_start.date() + timedelta(days=i), [0, 0])[1])} for i in range(7)]
-        active = Shipment.objects.filter(partner=partner, status__in=(ShipmentStatus.ASSIGNED, ShipmentStatus.OUT_FOR_DELIVERY)).count()
+        active = Shipment.objects.filter(partner=partner, status__in=(ShipmentStatus.ASSIGNED, ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.FAILED_ATTEMPT, ShipmentStatus.RETURNING)).count()
         from adminpanel.models import PlatformSetting
         earned_all = totals(done)["earnings"]
         paid = float(PartnerPayout.objects.filter(partner=partner).aggregate(t=Sum("amount"))["t"] or 0)

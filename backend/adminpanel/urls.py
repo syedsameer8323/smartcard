@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import analytics_views, catalog_views, finance_views, marketing_views, order_views, return_views, review_views, seller_finance_views, staff_views, support_views, views
+from . import analytics_views, catalog_views, finance_views, marketing_views, order_views, payments_views, return_views, review_views, seller_finance_views, staff_views, support_views, views
 
 urlpatterns = [
     # dashboard, users, sellers, audit log
@@ -51,6 +51,11 @@ urlpatterns = [
     path("admin/tickets/", support_views.AdminTicketListView.as_view()),
     path("admin/tickets/<int:pk>/", support_views.AdminTicketDetailView.as_view()),
     path("admin/tickets/<int:pk>/reply/", support_views.AdminTicketReplyView.as_view()),
+    # payments health, refunds that need a person
+    path("admin/payments/health/", payments_views.PaymentsHealthView.as_view()),
+    path("admin/payments/refunds/", payments_views.RefundListView.as_view()),
+    path("admin/payments/refunds/<int:pk>/retry/", payments_views.RefundRetryView.as_view()),
+    path("admin/payments/refunds/<int:pk>/mark-done/", payments_views.RefundMarkDoneView.as_view()),
     # staff
     path("admin/me/", staff_views.AdminMeView.as_view()),
     path("admin/staff/", staff_views.AdminStaffListCreateView.as_view()),

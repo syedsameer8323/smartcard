@@ -383,7 +383,8 @@ img.pimg{opacity:0} img.pimg.is-loaded{opacity:1}
 .foot .logo{color:#fff}
 .pay-chips{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:.5rem}
 .pay-chips li{padding:.35rem .8rem;border:1px solid rgba(255,255,255,.14);border-radius:999px;font-size:.74rem;color:#d4d8e6}
-.foot-mark{font-size:clamp(3.5rem,15.5vw,15rem);font-weight:700;letter-spacing:-.06em;line-height:.78;text-align:center;color:transparent;-webkit-text-stroke:1px rgba(255,255,255,.1);user-select:none;margin-top:1rem;white-space:nowrap}
+.foot-mark {font-size: clamp(3.5rem, 15vw, 15rem);font-weight: 700;letter-spacing: -0.03em;line-height: 0.99;text-align: center;background: linear-gradient(180deg, #ffffff 0%, #a5a5a5 100%);-webkit-background-clip: text;background-clip: text;color: transparent;opacity: 0.13;-webkit-text-stroke: 1px rgba(255, 255, 255, 0.12);filter: drop-shadow(0 -5px 20px rgba(255, 75, 35, 0.12));user-select: none;white-space: nowrap; overflow: hidden; width: 100%; margin: 2rem auto 1.5rem;}
+/* .foot-mark{font-size:clamp(3.5rem,15.5vw,15rem);font-weight:700;letter-spacing:-.06em;line-height:.78;text-align:center;color:transparent;-webkit-text-stroke:1px rgba(255,255,255,.1);user-select:none;margin-top:1rem;white-space:nowrap} */
 .foot-bottom{padding:1.2rem 0 1.6rem;border-top:1px solid rgba(255,255,255,.08);font-size:.82rem;position:relative;z-index:1;background:#05060A}
 .foot-bottom span{padding:0}
 

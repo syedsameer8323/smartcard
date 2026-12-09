@@ -22,11 +22,12 @@ from delivery.models import ServiceablePincode
 from delivery.pincode import check_pincode
 from users.activity import record_activity
 from users.audit import log_action
-from users.models import UserActivity
+from users.models import SellerProfile, UserActivity
 from users.permissions import IsCustomer
 
 from .models import CartItem, Order, OrderItem, WishlistItem, Coupon, ShippingAddress, SellerNotification, PushSubscription
 from .notifications import notify
+from .payment_flow import MISMATCH, REFUNDED_LATE, captured_payment_for, process_webhook_request, settle_payment
 from .serializers import (BusinessError, CartAddSerializer, CartItemSerializer, CartUpdateSerializer,
                           CheckoutSerializer, OrderSerializer, CouponSerializer, ShippingAddressSerializer,
                           SellerNotificationSerializer)
@@ -197,12 +198,14 @@ class OrderListCreateView(APIView):
                 raise BusinessError(area["message"] if area["valid"] else "Enter a valid 6-digit PIN code to check delivery.")
             if data.get("payment_method") == "cod" and not area["cod_available"]:
                 raise BusinessError("Cash on delivery is not available for this PIN code. Please choose online payment.")
-        products = {p.id: p for p in Product.objects.select_for_update().filter(id__in=[c.product_id for c in cart])}
+        products = {p.id: p for p in Product.objects.select_for_update().filter(id__in=[c.product_id for c in cart]).order_by("id")}
         rules = load_active_offers()
         pricing = {c.product_id: price_info(products[c.product_id], rules) for c in cart}
         subtotal = Decimal("0.00")
         sellable = set(Product.objects.storefront().filter(id__in=list(products)).values_list("id", flat=True))
-        variants = {v.id: v for v in ProductVariant.objects.select_for_update().filter(id__in=[c.variant_id for c in cart if c.variant_id])}
+        variants = {v.id: v for v in ProductVariant.objects.select_for_update().filter(id__in=[c.variant_id for c in cart if c.variant_id]).order_by("id")}
+        # Each seller's commission rate is saved on the order item, so a later rate change never touches old orders.
+        rates = dict(SellerProfile.objects.filter(user_id__in={p.seller_id for p in products.values() if p.seller_id}).values_list("user_id", "commission_rate"))
         with_options = set(ProductVariant.objects.filter(product_id__in=list(products)).values_list("product_id", flat=True))
         for c in cart:
             p = products[c.product_id]
@@ -237,7 +240,8 @@ class OrderListCreateView(APIView):
                                      variant=v, variant_label=v.label if v else "", image_url=p.image_url,
                                      price=info["sale_price"], quantity=c.quantity,
                                      list_price=info["list_price"] if info["rule"] else None,
-                                     offer_name=info["rule"].name if info["rule"] else "")
+                                     offer_name=info["rule"].name if info["rule"] else "",
+                                     commission_rate=rates.get(p.seller_id))
             Product.objects.filter(pk=p.pk).update(stock=F("stock") - c.quantity)
             if v:
                 ProductVariant.objects.filter(pk=v.pk).update(stock=F("stock") - c.quantity)
@@ -246,7 +250,10 @@ class OrderListCreateView(APIView):
                     message=f"{p.name} has {p.stock - c.quantity} unit(s) remaining after order {order.code}.")
         CartItem.objects.filter(user=request.user).delete()
         order = Order.objects.prefetch_related("items").get(pk=order.pk)
-        notify_sellers(order, "New order received", f"Order {order.code} includes new item(s).")
+        # Sellers hear about an online order only once it is paid (the "Payment confirmed" message), so nobody
+        # packs an order that may never be paid for. Cash on delivery orders are told straight away.
+        if order.payment_method == "cod":
+            notify_sellers(order, "New order received", f"Order {order.code} includes new item(s).")
         notify(request.user, "order", "Order placed", f"Your order {order.code} was placed successfully.", "/orders")
         record_activity(request.user, UserActivity.Kind.ORDER, "order.placed", f"Placed order {order.code} (₹{order.total})", request)
 
@@ -260,7 +267,7 @@ class OrderListCreateView(APIView):
             .values_list("seller__email", flat=True)
             .distinct()
         )
-        for seller_email in seller_emails:
+        for seller_email in seller_emails if order.payment_method == "cod" else []:
             if seller_email:
                 schedule_order_notification(order, seller_email, "seller_new_order")
         if coupon:
@@ -522,8 +529,6 @@ class RazorpayVerifyView(APIView):
         order = get_object_or_404(Order.objects.select_for_update(), pk=order_id, user=request.user, payment_method__in=["razorpay", "upi_qr"])
         if order.payment_status == "paid":
             return Response({"message": "Payment already verified.", "order": OrderSerializer(order).data})
-        if not order.items.exclude(status="cancelled").exists():
-            return Response({"message": "This order was cancelled and cannot accept payment."}, status=409)
         key_secret = os.environ.get("RAZORPAY_KEY_SECRET", "")
         payment_id = str(request.data.get("razorpay_payment_id", ""))
         razorpay_order_id = str(request.data.get("razorpay_order_id", ""))
@@ -535,14 +540,17 @@ class RazorpayVerifyView(APIView):
             import razorpay
             gateway = razorpay.Client(auth=(os.environ.get("RAZORPAY_KEY_ID", ""), key_secret))
             payment = gateway.payment.fetch(payment_id)
-            if (payment.get("order_id") != order.razorpay_order_id or payment.get("status") != "captured"
-                    or int(payment.get("amount", -1)) != int(order.total * 100) or payment.get("currency") != "INR"):
+            if payment.get("order_id") != order.razorpay_order_id or payment.get("status") != "captured":
                 return Response({"message": "The gateway has not confirmed a captured payment for this order."}, status=409)
         except ImportError:
             return Response({"message": "Install the Razorpay Python SDK to verify payment status."}, status=503)
         except Exception:
             return Response({"message": "Could not confirm payment status with Razorpay. Check order status before retrying."}, status=502)
-        finalize_online_payment(order, payment_id)
+        outcome = settle_payment(order, payment_id, amount_paise=payment.get("amount", -1), currency=payment.get("currency", "INR"), source="verify")
+        if outcome == MISMATCH:
+            return Response({"message": "The gateway has not confirmed a captured payment for this order."}, status=409)
+        if outcome == REFUNDED_LATE:
+            return Response({"message": "This order had already been cancelled, so your payment is being refunded to your original payment method."}, status=409)
         return Response({"message": "Payment verified successfully.", "order": OrderSerializer(order).data})
 
 
@@ -560,52 +568,18 @@ class RazorpayFailureView(APIView):
 
 
 class RazorpayWebhookView(APIView):
-    """Razorpay calls this when a payment succeeds or fails, even if the customer closed the browser.
+    """Razorpay calls this when a payment or refund changes, even if the customer closed the browser.
 
-    Needs RAZORPAY_WEBHOOK_SECRET (set the same secret in the Razorpay dashboard webhook).
+    Needs RAZORPAY_WEBHOOK_SECRET (the same secret you type into the Razorpay dashboard webhook).
+    Enable these events there: payment.captured, payment.failed, order.paid, refund.processed, refund.failed.
     """
 
     authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
-        secret = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
-        if not secret:
-            return Response({"message": "Webhook is not configured."}, status=503)
-        signature = request.headers.get("X-Razorpay-Signature", "")
-        expected = hmac.new(secret.encode(), request.body, hashlib.sha256).hexdigest()
-        if not signature or not hmac.compare_digest(expected, signature):
-            return Response({"message": "Invalid signature."}, status=400)
-        try:
-            payload = json.loads(request.body or b"{}")
-        except ValueError:
-            return Response({"message": "Invalid payload."}, status=400)
-
-        event = payload.get("event", "")
-        entity = ((payload.get("payload") or {}).get("payment") or {}).get("entity") or {}
-        gateway_order_id, payment_id = entity.get("order_id"), entity.get("id")
-        if event not in ("payment.captured", "payment.failed") or not gateway_order_id or not payment_id:
-            return Response({"status": "ignored"})
-
-        with transaction.atomic():
-            order = Order.objects.select_for_update().filter(
-                razorpay_order_id=gateway_order_id, payment_method__in=["razorpay", "upi_qr"]).first()
-            if order is None or order.payment_status == "paid":
-                return Response({"status": "ignored"})
-            if event == "payment.failed":
-                order.payment_status = "failed"
-                order.save(update_fields=["payment_status"])
-                return Response({"status": "recorded"})
-            if (entity.get("status") != "captured" or entity.get("currency") != "INR"
-                    or int(entity.get("amount", -1)) != int(order.total * 100)):
-                log_action(None, "payment.webhook_mismatch", order, order=order.code, payment_id=payment_id)
-                return Response({"status": "mismatch"})
-            if not order.items.exclude(status="cancelled").exists():
-                # Money arrived for an order that was already cancelled: an admin must refund it by hand.
-                log_action(None, "payment.captured_on_cancelled", order, order=order.code, payment_id=payment_id)
-                return Response({"status": "cancelled-order"})
-            finalize_online_payment(order, payment_id)
-        return Response({"status": "ok"})
+        code, body = process_webhook_request(request.body, request.headers.get("X-Razorpay-Signature", ""), request.headers.get("X-Razorpay-Event-Id", ""))
+        return Response(body, status=code)
 
 
 class RazorpayQRCreateView(APIView):
@@ -649,7 +623,7 @@ class RazorpayQRCreateView(APIView):
                 order.razorpay_order_id = payment_order["id"]
                 order.save(update_fields=["razorpay_order_id"])
 
-            expire_by = int((dj_tz.now() + timedelta(minutes=30)).timestamp())
+            expire_by = int((dj_tz.now() + timedelta(minutes=16)).timestamp())   # Razorpay needs at least 15 minutes
             link = client.payment_link.create({
                 "amount": int(order.total * 100),
                 "currency": "INR",
@@ -689,7 +663,7 @@ class RazorpayQRCreateView(APIView):
                 "payment_link_id": link_id,
                 "payment_url": short_url,
                 "qr_image_url": qr_image,
-                "expires_in_seconds": 30 * 60,
+                "expires_in_seconds": 16 * 60,
                 "razorpay_order_id": order.razorpay_order_id,
                 "test_mode": test_mode,
                 "test_mode_notice": (
@@ -736,44 +710,24 @@ class RazorpayQRStatusView(APIView):
                 link = client.payment_link.fetch(link_id)
                 status_val = (link.get("status") or "").lower()
                 if status_val == "paid":
-                    # Confirm order using gateway payments on the link
-                    payments = (link.get("payments") or []) if isinstance(link.get("payments"), list) else []
                     payment_id = ""
-                    for p in payments:
-                        if p.get("status") in ("captured", "authorized") or p.get("amount"):
-                            payment_id = p.get("payment_id") or p.get("id") or ""
-                            if payment_id:
+                    for entry in (link.get("payments") or []) if isinstance(link.get("payments"), list) else []:
+                        candidate = entry.get("payment_id") or entry.get("id") or ""
+                        if candidate:
+                            real = client.payment.fetch(candidate)   # trust the gateway, not the link summary
+                            if real.get("status") == "captured" and int(real.get("amount", -1)) == int(order.total * 100):
+                                payment_id = candidate
                                 break
-                    if not payment_id:
-                        # Fallback: list payments for razorpay order
-                        if order.razorpay_order_id:
-                            plist = client.order.payments(order.razorpay_order_id)
-                            for p in (plist.get("items") or []):
-                                if p.get("status") == "captured":
-                                    payment_id = p.get("id")
-                                    break
+                    payment_id = payment_id or captured_payment_for(order, client)
                     if payment_id:
                         with transaction.atomic():
                             locked = Order.objects.select_for_update().get(pk=order.pk)
-                            if locked.payment_status != "paid":
-                                locked.payment_status = "paid"
-                                locked.payment_reference = payment_id
-                                locked.save(update_fields=["payment_status", "payment_reference"])
-                                if locked.coupon_code:
-                                    coupon = Coupon.objects.select_for_update().filter(code=locked.coupon_code).first()
-                                    if coupon:
-                                        if locked.coupon_reserved and coupon.reserved_count > 0:
-                                            coupon.reserved_count -= 1
-                                        coupon.usage_count += 1
-                                        coupon.save(update_fields=["reserved_count", "usage_count"])
-                                        locked.coupon_reserved = False
-                                        locked.save(update_fields=["coupon_reserved"])
-                                notify_sellers(locked, "Payment confirmed", f"Payment for order {locked.code} has been verified. Open it to confirm the order.")
-                                customer_email = locked.email or getattr(locked.user, "email", "")
-                                schedule_order_notification(locked, customer_email, "payment_successful")
+                            outcome = settle_payment(locked, payment_id, amount_paise=int(order.total * 100), source="qr")
                         order.refresh_from_db()
+                        if outcome == REFUNDED_LATE:
+                            return Response({"payment_status": "refunded", "message": "This order had already been cancelled, so your payment is being refunded."}, status=409)
                         return Response({
-                            "payment_status": "paid",
+                            "payment_status": order.payment_status,
                             "order": OrderSerializer(order).data,
                             "message": "Payment verified successfully.",
                         })

@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from decimal import Decimal
 
 from django.utils import timezone
@@ -653,3 +653,140 @@ def courier_mark_delivered(shipment_id, *, by_admin=True):
     if s.status != ShipmentStatus.IN_TRANSIT:
         raise BusinessError("Only a parcel that is in transit with a courier can be marked delivered.")
     return _finish_courier(s, "marked delivered by SmartCart")
+
+
+# ---------------------------------------------------------------- failed delivery and return to seller
+
+FAIL_REASONS = {
+    "customer_unavailable": "The customer was not available",
+    "wrong_address": "The address is wrong or could not be found",
+    "refused": "The customer refused the parcel",
+    "no_cash": "The customer could not pay the cash",
+    "unreachable": "The customer's phone could not be reached",
+    "other": "Another reason",
+}
+MAX_DELIVERY_ATTEMPTS = 2            # after this many failed tries the parcel goes back to the seller
+RETURN_AFTER_LAST_TRY = timedelta(hours=24)    # a parcel on its last try is returned automatically after this long
+RETURN_AFTER_ANY_TRY = timedelta(hours=48)     # and so is any failed parcel nobody has decided about
+
+
+def _tell_seller(shipment, title, message):
+    from shop.models import SellerNotification
+    try:
+        if shipment.seller_id:
+            SellerNotification.objects.create(seller_id=shipment.seller_id, order=shipment.order, title=title, message=message)
+    except Exception:  # noqa: BLE001 - a notification must never undo the delivery step
+        import logging
+        logging.getLogger(__name__).exception("Could not notify the seller about shipment %s", shipment.pk)
+
+
+@transaction.atomic
+def report_failed_attempt(shipment_id, user, reason, note=""):
+    """The rider could not hand the parcel over. SmartCart is told and decides: try again, or send it back."""
+    shipment = _locked_for_partner(shipment_id, user)
+    if shipment.status != ShipmentStatus.OUT_FOR_DELIVERY:
+        raise BusinessError("Only a parcel that is out for delivery can be reported as not delivered.")
+    reason = str(reason or "")
+    if reason not in FAIL_REASONS:
+        raise BusinessError("Please choose why the parcel could not be delivered.")
+    note = str(note or "").strip()[:200]
+    if reason == "other" and len(note) < 5:
+        raise BusinessError("Please add a short note about what happened.")
+    shipment.delivery_attempts += 1
+    shipment.failure_reason, shipment.failure_note, shipment.failed_at = reason, note, timezone.now()
+    shipment.status, shipment.eta = ShipmentStatus.FAILED_ATTEMPT, None
+    shipment.save(update_fields=["delivery_attempts", "failure_reason", "failure_note", "failed_at", "status", "eta", "updated_at"])
+    order = shipment.order
+    last = shipment.delivery_attempts >= MAX_DELIVERY_ATTEMPTS
+    follow = ("It could not be delivered again, so it will be returned to the seller" + (" and your payment refunded." if order.payment_status == "paid" else "."))\
+        if last else "We'll try again soon. Please make sure someone can receive it and your phone is on."
+    notify_safely(order.user, "order", "We couldn't deliver your order", f"Order {order.code}: {FAIL_REASONS[reason].lower()}. {follow}", "/orders")
+    notify_admins_safely("info", "Delivery failed", f"Order {order.code}: {FAIL_REASONS[reason]} (attempt {shipment.delivery_attempts}). Retry it or return it to the seller.", "/admin/delivery")
+    return shipment
+
+
+@transaction.atomic
+def retry_delivery(shipment_id, partner_id=None):
+    """Admin: send the parcel out again, with the same rider or another one. Needs a fresh delivery code."""
+    s = Shipment.objects.select_for_update().select_related("order", "partner__user").filter(pk=shipment_id).first()
+    if s is None:
+        raise BusinessError("Shipment not found.")
+    if s.status != ShipmentStatus.FAILED_ATTEMPT:
+        raise BusinessError("Only a parcel whose delivery attempt failed can be retried.")
+    if s.delivery_attempts >= MAX_DELIVERY_ATTEMPTS:
+        raise BusinessError(f"This parcel has already been tried {s.delivery_attempts} times. Return it to the seller.")
+    partner = DeliveryPartner.objects.select_related("user").filter(pk=partner_id).first() if partner_id else s.partner
+    if partner is None or not partner.user.is_active or partner.approval != "approved" or partner.seller_id:
+        raise BusinessError("Choose an approved SmartCart delivery partner.")
+    if not partner.is_available:
+        raise BusinessError(f"{partner.user.name} is off duty right now.")
+    s.partner, s.managed_by, s.status = partner, ManagedBy.PLATFORM, ShipmentStatus.ASSIGNED
+    s.assigned_at, s.delivery_otp, s.otp_attempts = timezone.now(), new_otp(), 0
+    s.save(update_fields=["partner", "managed_by", "status", "assigned_at", "delivery_otp", "otp_attempts", "updated_at"])
+    notify_safely(partner.user, "delivery", "Delivery to retry", f"Order {s.order.code} needs another delivery attempt.", "/delivery")
+    notify_safely(s.order.user, "order", "We'll deliver again", f"We're trying to deliver order {s.order.code} again. Please be available.", "/orders")
+    return s
+
+
+@transaction.atomic
+def start_return(shipment_id, *, reason=""):
+    """Send a parcel back to the seller (failed delivery, or a courier returning it)."""
+    s = Shipment.objects.select_for_update().select_related("order", "order__user").filter(pk=shipment_id).first()
+    if s is None:
+        raise BusinessError("Shipment not found.")
+    courier_back = s.status == ShipmentStatus.IN_TRANSIT and s.mode == ShipmentMode.COURIER
+    if s.status != ShipmentStatus.FAILED_ATTEMPT and not courier_back:
+        raise BusinessError("Only a parcel whose delivery failed, or one with a courier, can be sent back.")
+    s.status, s.return_started_at = ShipmentStatus.RETURNING, timezone.now()
+    if courier_back and not s.failure_reason:
+        s.failure_reason, s.failure_note, s.failed_at = "other", (reason or "Returned by the courier")[:200], timezone.now()
+    s.save(update_fields=["status", "return_started_at", "failure_reason", "failure_note", "failed_at", "updated_at"])
+    order = s.order
+    refund_note = " Your payment will be refunded once it is back with the seller." if order.payment_status == "paid" else ""
+    notify_safely(order.user, "order", "Your order is going back to the seller", f"Order {order.code} could not be delivered.{refund_note}", "/orders")
+    _tell_seller(s, "Parcel coming back", f"Order {order.code} could not be delivered and is on its way back to you. Please confirm when you receive it.")
+    return s
+
+
+@transaction.atomic
+def complete_return(shipment_id, *, seller=None):
+    """The parcel is back with the seller. The order items are cancelled: stock goes back on sale and a paid order is refunded."""
+    from shop.cancellation import cancel_items
+
+    qs = Shipment.objects.select_for_update().select_related("order")
+    if seller is not None:
+        qs = qs.filter(seller=seller)
+    s = qs.filter(pk=shipment_id).first()
+    if s is None:
+        raise BusinessError("Shipment not found.")
+    if s.status != ShipmentStatus.RETURNING:
+        raise BusinessError("This parcel is not on its way back.")
+    order = Order.objects.select_for_update().get(pk=s.order_id)
+    all_items = list(order.items.select_for_update().select_related("product", "seller"))
+    mine = set(s.items.values_list("id", flat=True))
+    to_cancel = [i for i in all_items if i.id in mine and i.status != "cancelled"]
+    refunded = cancel_items(order, all_items, to_cancel, by="system", reason="Could not be delivered") if to_cancel else 0
+    from adminpanel.models import PlatformSetting
+    s.status, s.returned_at = ShipmentStatus.RETURNED, timezone.now()
+    # The rider (or courier) did the trip, so SmartCart still pays for it.
+    s.partner_fee = PlatformSetting.load().delivery_partner_fee if s.partner_id and s.managed_by == ManagedBy.PLATFORM else 0
+    s.save(update_fields=["status", "returned_at", "partner_fee", "updated_at"])
+    msg = f" ₹{refunded} is being refunded to your original payment method." if refunded else ""
+    notify_safely(order.user, "order", "Order cancelled", f"Order {order.code} could not be delivered and was cancelled.{msg}", "/orders")
+    return s
+
+
+def escalate_failed_deliveries(now=None):
+    """Job: a failed parcel nobody decided about is sent back automatically, so it never sits with a rider forever."""
+    now = now or timezone.now()
+    due = list(Shipment.objects.filter(status=ShipmentStatus.FAILED_ATTEMPT).filter(
+        Q(delivery_attempts__gte=MAX_DELIVERY_ATTEMPTS, failed_at__lte=now - RETURN_AFTER_LAST_TRY) | Q(failed_at__lte=now - RETURN_AFTER_ANY_TRY)
+    ).values_list("pk", flat=True))
+    sent = 0
+    for pk in due:
+        try:
+            start_return(pk)
+            sent += 1
+        except BusinessError:
+            pass
+    return {"returned_automatically": sent}

@@ -42,7 +42,7 @@ export default function OrderDetail() {
             <thead><tr><th>Item</th><th>Seller</th><th>Qty</th><th>Total</th><th>Status</th></tr></thead>
             <tbody>{order.items.map((i) => (
               <tr key={i.id}>
-                <td><b>{i.name}</b>{i.cancel_note && <span className="adm-sub">{i.cancelled_by}: {i.cancel_note}</span>}{Number(i.refund_amount) > 0 && <span className="adm-sub">Refunded {money(i.refund_amount)}</span>}</td>
+                <td><b>{i.name}</b>{i.cancel_note && <span className="adm-sub">{i.cancelled_by}: {i.cancel_note}</span>}{Number(i.refund_amount) > 0 && <span className="adm-sub">{i.refund_reference === "queued" ? `Refund ${money(i.refund_amount)} is being sent` : String(i.refund_reference || "").startsWith("test_refund_sim") ? `Refunded ${money(i.refund_amount)} (test mode, simulated)` : `Refunded ${money(i.refund_amount)}`}</span>}</td>
                 <td>{i.seller_name || "—"}</td><td>{i.quantity}</td><td>{money(i.line_total)}</td>
                 <td>{isSuper && i.status !== "cancelled"
                   ? <select className="ctl" value={i.status} disabled={busy} aria-label={`Status of ${i.name}`} onChange={(e) => run(() => adminApi.setItemStatus(order.id, i.id, { status: e.target.value }), "Status updated")}>{OVERRIDE.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}</select>
@@ -64,7 +64,7 @@ export default function OrderDetail() {
         </section>
       </div>
 
-      {cancelling && <ConfirmModal title={`Cancel ${order.code}?`} message="Every item that has not been delivered is cancelled and stock is returned. If the customer paid online they are refunded automatically; if the refund fails nothing is cancelled." confirmLabel="Cancel order" dismissLabel="Keep order" busy={busy} confirmDisabled={!note.trim()} onClose={() => setCancelling(false)} onConfirm={() => run(() => adminApi.cancelOrder(order.id, { note }), "Order cancelled")}>
+      {cancelling && <ConfirmModal title={`Cancel ${order.code}?`} message="Every item that has not been delivered is cancelled and stock is returned. If the customer paid online they are refunded automatically; if Razorpay is slow the refund is retried until it goes through." confirmLabel="Cancel order" dismissLabel="Keep order" busy={busy} confirmDisabled={!note.trim()} onClose={() => setCancelling(false)} onConfirm={() => run(() => adminApi.cancelOrder(order.id, { note }), "Order cancelled")}>
         <div className="adm-field"><label htmlFor="cancel-note">Reason (shared with the audit log)</label><textarea id="cancel-note" className="ctl" rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} /></div>
       </ConfirmModal>}
     </>

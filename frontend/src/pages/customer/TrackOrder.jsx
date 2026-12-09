@@ -116,6 +116,9 @@ function ShipmentTracker({ shipment, now, onChanged }) {
         {s.status === "awaiting_partner" && s.mode !== "courier" && <p className="muted">Your parcel is packed. We're finding a delivery partner for it.</p>}
         {s.status === "in_transit" && <p className="muted">Your parcel is with the courier. Use the tracking number above to follow it.</p>}
         {s.status === "assigned" && <p className="muted">{s.partner?.name || "A partner"} has been assigned and will set out soon. Live tracking starts when they do.</p>}
+        {s.status === "failed_attempt" && <p className="muted">We couldn't deliver this parcel{s.failure?.label ? `: ${s.failure.label.toLowerCase()}` : ""}. {s.delivery_attempts >= 2 ? "It will be returned to the seller and any payment refunded." : "We'll try again soon. Please make sure someone can receive it and your phone is on."}</p>}
+        {s.status === "returning" && <p className="muted">This parcel is going back to the seller. Any payment will be refunded once it arrives there.</p>}
+        {s.status === "returned" && <p className="muted">This parcel was returned to the seller and the order was cancelled. Any payment has been refunded.</p>}
         {s.status === "delivered" && <p className="good">Delivered{s.delivered_at ? ` on ${new Date(s.delivered_at).toLocaleString("en-IN")}` : ""}. Enjoy!</p>}
 
         {eta && (

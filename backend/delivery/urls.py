@@ -30,6 +30,11 @@ urlpatterns = [
     path("delivery/shipments/<int:pk>/start/", views.PartnerStartView.as_view()),
     path("delivery/shipments/<int:pk>/ping/", views.PartnerPingView.as_view()),
     path("delivery/shipments/<int:pk>/deliver/", views.PartnerDeliverView.as_view()),
+    path("delivery/shipments/<int:pk>/failed/", views.PartnerFailedView.as_view()),
+    path("admin/delivery/shipments/<int:pk>/retry/", views.AdminRetryDeliveryView.as_view()),
+    path("admin/delivery/shipments/<int:pk>/return/", views.AdminReturnView.as_view()),
+    path("admin/delivery/shipments/<int:pk>/return-received/", views.AdminReturnReceivedView.as_view()),
+    path("seller/shipments/<int:pk>/return-received/", views.SellerReturnReceivedView.as_view()),
     # seller
     path("seller/pickup/", views.SellerPickupView.as_view()),
     path("seller/shipments/", views.SellerShipmentListView.as_view()),

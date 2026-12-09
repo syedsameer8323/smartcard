@@ -19,6 +19,7 @@ export default function ShipmentRun() {
   const [simAllowed, setSimAllowed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [otp, setOtp] = useState("");
+  const [fail, setFail] = useState({ open: false, reason: "customer_unavailable", note: "" });
   const [here, setHere] = useState(null);
   const [gps, setGps] = useState({ state: "idle", msg: "", lastSent: null });
   const [sim, setSim] = useState({ on: false, progress: 0 });
@@ -330,7 +331,45 @@ export default function ShipmentRun() {
             {locked && <small className="rd-err">Too many wrong codes. Contact SmartCart support to reset it.</small>}
             <button className="rd-btn big block" disabled={busy || otp.length !== 6 || locked} onClick={deliver}>{busy ? "Checking…" : "Confirm delivery"}</button>
           </div>
+
+          <div className="rd-card">
+            {!fail.open ? (
+              <button className="rd-btn line block" onClick={() => setFail({ ...fail, open: true })}>❌ I couldn't deliver this parcel</button>
+            ) : (
+              <div className="fd-box">
+                <h3>Why couldn't you deliver?</h3>
+                <small className="muted">Try calling the customer first. SmartCart will decide whether to try again or send the parcel back. Keep the parcel safe.</small>
+                <select className="rd-input" aria-label="Reason" value={fail.reason} onChange={(e) => setFail({ ...fail, reason: e.target.value })}>
+                  <option value="customer_unavailable">Customer was not available</option>
+                  <option value="wrong_address">Address is wrong or can't be found</option>
+                  <option value="unreachable">Customer's phone can't be reached</option>
+                  <option value="refused">Customer refused the parcel</option>
+                  <option value="no_cash">Customer couldn't pay the cash</option>
+                  <option value="other">Another reason</option>
+                </select>
+                <input className="rd-input" maxLength={200} placeholder="What happened? (required for 'another reason')" aria-label="Note" value={fail.note} onChange={(e) => setFail({ ...fail, note: e.target.value })} />
+                <button className="rd-btn big block" disabled={busy} onClick={async () => { if (await act(() => deliveryApi.failed(id, { reason: fail.reason, note: fail.note }), "Reported. SmartCart will decide what happens next.")) setFail({ open: false, reason: "customer_unavailable", note: "" }); }}>Report failed delivery</button>
+                <button className="rd-btn line block" onClick={() => setFail({ ...fail, open: false })}>Cancel</button>
+              </div>
+            )}
+          </div>
         </>
+      )}
+
+      {s.status === "failed_attempt" && (
+        <div className="rd-card">
+          <b>⚠️ Delivery attempt failed</b>
+          <small className="muted block">{s.failure?.label}{s.failure?.note ? `: ${s.failure.note}` : ""}</small>
+          <small className="block">Keep the parcel. SmartCart will tell you whether to try again or take it back to <b>{s.pickup_details?.name}</b>.</small>
+        </div>
+      )}
+      {s.status === "returning" && (
+        <div className="rd-card">
+          <b>↩️ Take this parcel back to the seller</b>
+          <small className="block">{s.pickup_details?.name}: {s.pickup_details?.address || "address not set"}</small>
+          {s.pickup_details?.map_url && <a className="rd-btn soft sm" href={s.pickup_details.map_url} target="_blank" rel="noreferrer">📍 Open in Maps</a>}
+          <small className="muted block">The seller confirms when they receive it. You are still paid for this trip.</small>
+        </div>
       )}
 
       <Link className="rd-btn line block" to={`/delivery/help?order=${s.order_id}`}>🆘 Report a problem with this delivery</Link>

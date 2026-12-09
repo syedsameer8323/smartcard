@@ -23,7 +23,7 @@ FORM = {"courier_name": "Delhivery", "tracking_number": "DL123456789", "tracking
 
 class OrderConfirmationTests(Base):
     def test_a_paid_order_stays_pending_until_the_seller_confirms_it(self):
-        order, item = self.make_order()
+        order, item = self.make_order(method="razorpay", payment_status="pending", status="pending")
         with transaction.atomic():
             finalize_online_payment(order, "pay_123")
         order.refresh_from_db()

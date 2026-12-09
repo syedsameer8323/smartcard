@@ -1,4 +1,6 @@
 """Return / replacement endpoints for customers and sellers."""
+from django.db import transaction
+from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.generics import ListAPIView
 from rest_framework.pagination import PageNumberPagination
@@ -11,6 +13,7 @@ from users.permissions import IsCustomer, IsSeller
 
 from . import returns
 from .models import ReturnRequest
+from .serializers import BusinessError
 
 
 class ReturnSerializer(serializers.ModelSerializer):
@@ -22,17 +25,28 @@ class ReturnSerializer(serializers.ModelSerializer):
     order_code = serializers.CharField(source="order_item.order.code", read_only=True)
     customer_name = serializers.CharField(source="user.name", read_only=True)
     seller_name = serializers.SerializerMethodField()
+    payout = serializers.SerializerMethodField()
+    needs_payout = serializers.SerializerMethodField()
 
     class Meta:
         model = ReturnRequest
         fields = ("id", "kind", "kind_label", "reason", "reason_label", "note", "status", "status_label", "seller_note",
                   "refund_amount", "refund_reference", "created_at", "updated_at", "item", "order_id", "order_code",
-                  "customer_name", "seller_name")
+                  "customer_name", "seller_name", "payout_method", "payout", "needs_payout")
         read_only_fields = fields
 
     def get_item(self, obj):
         i = obj.order_item
         return {"id": i.id, "name": i.name, "image_url": i.image_url, "quantity": i.quantity, "price": f"{i.price:.2f}", "product": i.product_id}
+
+    def get_payout(self, obj):
+        from .refund_flow import mask_payout
+        return mask_payout(obj.payout_method, obj.payout_details)
+
+    def get_needs_payout(self, obj):
+        """True for a cash-on-delivery refund return that has no UPI/bank details yet (so the customer is asked for them)."""
+        return (obj.kind == "refund" and obj.order_item.order.payment_method == "cod" and not obj.payout_details
+                and obj.status in ("requested", "approved", "completed"))
 
     def get_seller_name(self, obj):
         s = obj.order_item.seller
@@ -47,6 +61,27 @@ class SmallPage(PageNumberPagination):
 
 def _qs():
     return ReturnRequest.objects.select_related("order_item__order", "order_item__seller", "user")
+
+
+class CustomerReturnPayoutView(APIView):
+    """The customer says where SmartCart should send a cash-on-delivery refund: POST method=upi|bank and the details."""
+
+    permission_classes = [IsCustomer]
+
+    @transaction.atomic
+    def post(self, request, pk):
+        from .refund_flow import clean_payout, set_payout_details
+        rr = get_object_or_404(ReturnRequest.objects.select_for_update().select_related("order_item__order"), pk=pk, user=request.user)
+        if rr.kind != "refund" or rr.order_item.order.payment_method != "cod":
+            raise BusinessError("Only cash-on-delivery refunds need payout details. Online payments go back to the original payment method.")
+        if rr.status in ("rejected", "cancelled"):
+            raise BusinessError("This request is closed.")
+        try:
+            method, details = clean_payout(request.data)
+        except ValueError as exc:
+            raise BusinessError(str(exc))
+        set_payout_details(rr, method, details)
+        return Response({"message": "Thanks. We'll send your refund to this account.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data})
 
 
 class CustomerReturnCreateView(APIView):

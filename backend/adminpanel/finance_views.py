@@ -28,6 +28,14 @@ from .views import LINE, AdminPagination, money
 CENT = Decimal("0.01")
 MONEY = DecimalField(max_digits=14, decimal_places=2)
 ZERO = Decimal("0.00")
+COMMISSION_MONEY = DecimalField(max_digits=18, decimal_places=4)
+PERCENT = DecimalField(max_digits=5, decimal_places=2)
+# The rate saved on the order item the day it was placed; the seller's current rate only for items that have none.
+ITEM_RATE = Coalesce(F("commission_rate"), F("seller__seller_profile__commission_rate"), Value(ZERO), output_field=PERCENT)
+ITEM_COMMISSION = ExpressionWrapper(F("price") * F("quantity") * ITEM_RATE / Value(Decimal("100")), output_field=COMMISSION_MONEY)
+RETURN_COMMISSION = ExpressionWrapper(
+    F("refund_amount") * Coalesce(F("order_item__commission_rate"), F("order_item__seller__seller_profile__commission_rate"), Value(ZERO), output_field=PERCENT)
+    / Value(Decimal("100")), output_field=COMMISSION_MONEY)
 
 
 def ledger_queryset():
@@ -55,6 +63,15 @@ def ledger_queryset():
         Subquery(ReturnRequest.objects.filter(order_item__seller=OuterRef("user_id"), kind="refund", status="completed")
                  .order_by().values("order_item__seller").annotate(t=Sum("refund_amount")).values("t"), output_field=MONEY),
         Value(ZERO), output_field=MONEY)
+    # Commission is added up item by item at each item's own saved rate, so changing a seller's rate later only affects new orders.
+    commission_earned = Coalesce(
+        Subquery(OrderItem.objects.filter(seller=OuterRef("user_id"), status="delivered").order_by().values("seller")
+                 .annotate(t=Sum(ITEM_COMMISSION)).values("t"), output_field=COMMISSION_MONEY),
+        Value(ZERO), output_field=COMMISSION_MONEY)
+    commission_returned = Coalesce(
+        Subquery(ReturnRequest.objects.filter(order_item__seller=OuterRef("user_id"), kind="refund", status="completed")
+                 .order_by().values("order_item__seller").annotate(t=Sum(RETURN_COMMISSION)).values("t"), output_field=COMMISSION_MONEY),
+        Value(ZERO), output_field=COMMISSION_MONEY)
     # What SmartCart charged this seller for delivering their parcels (the platform's delivery fee setting, 0 by default).
     from delivery.models import Shipment
     delivery_fees = Coalesce(
@@ -63,13 +80,13 @@ def ledger_queryset():
         Value(ZERO), output_field=MONEY)
     return SellerProfile.objects.select_related("user").annotate(
         delivered_gross=items_total(status="delivered"), in_progress_gross=in_progress, paid_out=paid, returned_total=returned,
-        delivery_fee_total=delivery_fees)
+        delivery_fee_total=delivery_fees, commission_earned=commission_earned, commission_returned=commission_returned)
 
 
 def ledger_row(profile):
     gross = profile.delivered_gross
     returns = min(profile.returned_total, gross)
-    commission = ((gross - returns) * profile.commission_rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
+    commission = max(ZERO, profile.commission_earned - min(profile.commission_returned, profile.commission_earned)).quantize(CENT, rounding=ROUND_HALF_UP)
     delivery_fees = min(profile.delivery_fee_total, gross - returns - commission)
     net = gross - returns - commission - delivery_fees
     return {

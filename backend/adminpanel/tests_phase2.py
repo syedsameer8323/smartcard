@@ -155,7 +155,7 @@ class OrderTests(Base):
         order, item = make_order(self.customer, self.seller, self.product, qty=2, method="razorpay",
                                  payment_status="paid", shipping_fee="40.00", status="confirmed")
         self.login(self.admin)
-        with mock.patch("shop.cancellation.start_refund", return_value="rfnd_1") as refund:
+        with mock.patch("shop.refund_flow.start_refund", return_value="rfnd_1") as refund, self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(f"/api/admin/orders/{order.id}/cancel/", {"note": "Fraud check"}, format="json")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(refund.call_args[0][1], Decimal("240.00"))
@@ -163,15 +163,17 @@ class OrderTests(Base):
         item.refresh_from_db()
         self.assertEqual(item.refund_amount, Decimal("240.00"))
 
-    def test_refund_failure_cancels_nothing(self):
+    def test_a_gateway_failure_does_not_block_an_admin_cancellation(self):
+        from shop.models import Refund
         from shop.refunds import RefundError
         order, item = make_order(self.customer, self.seller, self.product, method="razorpay", payment_status="paid", status="confirmed")
         self.login(self.admin)
-        with mock.patch("shop.cancellation.start_refund", side_effect=RefundError("down")):
+        with mock.patch("shop.refund_flow.start_refund", side_effect=RefundError("down")), self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(f"/api/admin/orders/{order.id}/cancel/", {"note": "x"}, format="json")
-        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.status_code, 200)
         item.refresh_from_db()
-        self.assertEqual(item.status, "confirmed")
+        self.assertEqual(item.status, "cancelled")
+        self.assertEqual(Refund.objects.get(order=order).status, "failed")   # kept and retried by the job, never lost
 
     def test_payment_overview_totals(self):
         make_order(self.customer, self.seller, self.product, method="razorpay", payment_status="paid", qty=1)
@@ -372,13 +374,13 @@ class WebhookTests(Base):
             self.assertEqual(self.post(self.event()).status_code, 503)
 
     def test_captured_marks_paid_once(self):
-        self.assertEqual(self.post(self.event()).data["status"], "ok")
+        self.assertEqual(self.post(self.event()).data["status"], "paid")
         self.order.refresh_from_db()
         self.item.refresh_from_db()
         self.assertEqual(self.order.payment_status, "paid")
         self.assertEqual(self.order.payment_reference, "pay_1")
-        self.assertEqual(self.item.status, "confirmed")
-        self.assertEqual(self.post(self.event()).data["status"], "ignored")  # replay is harmless
+        self.assertEqual(self.item.status, "pending")   # only the seller's Confirm button confirms an order
+        self.assertEqual(self.post(self.event()).data["status"], "duplicate")  # replay is harmless
 
     def test_amount_mismatch_is_not_accepted(self):
         self.assertEqual(self.post(self.event(amount=100)).data["status"], "mismatch")
@@ -389,7 +391,8 @@ class WebhookTests(Base):
         self.assertEqual(self.post(self.event("payment.failed")).data["status"], "recorded")
         self.order.refresh_from_db()
         self.assertEqual(self.order.payment_status, "failed")
-        self.assertEqual(self.post(self.event(order_id="order_unknown")).data["status"], "ignored")
+        self.assertEqual(self.post(self.event(order_id="order_unknown")).data["status"], "unknown-order")
         OrderItem.objects.filter(pk=self.item.pk).update(status="cancelled")
-        self.assertEqual(self.post(self.event()).data["status"], "cancelled-order")
+        with self.captureOnCommitCallbacks(execute=False):
+            self.assertEqual(self.post(self.event()).data["status"], "refunded_late")   # money for a cancelled order is refunded, not just logged
         self.assertTrue(AuditLog.objects.filter(action="payment.captured_on_cancelled").exists())

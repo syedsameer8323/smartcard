@@ -12,7 +12,7 @@ from .models import Coupon, Order, OrderItem, SellerNotification
 from .refunds import RefundError, item_net_shares
 
 SHIP = {"shipping_name": "Alex", "phone": "+1 555 123 4567", "address": "1 Main St", "city": "Metropolis", "postal_code": "12345"}
-REFUND = "shop.cancellation.start_refund"
+REFUND = "shop.refund_flow.start_refund"
 
 
 class CancellationBase(APITestCase):
@@ -88,7 +88,7 @@ class CustomerCancellationTests(CancellationBase):
     def test_paid_online_order_is_refunded_in_full(self):
         order = self.place("razorpay")
         self.pay(order)
-        with mock.patch(REFUND, return_value="rfnd_1") as refund:
+        with mock.patch(REFUND, return_value="rfnd_1") as refund, self.captureOnCommitCallbacks(execute=True):
             r = self.cancel(order)
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(refund.call_args.args[1], Decimal("400.00"))
@@ -96,24 +96,39 @@ class CustomerCancellationTests(CancellationBase):
         self.assertIn("refund of ₹400.00", r.data["message"])
         self.assertEqual(set(OrderItem.objects.filter(order=order).values_list("refund_reference", flat=True)), {"rfnd_1"})
 
-    def test_refund_failure_cancels_nothing(self):
+    def test_a_gateway_failure_never_blocks_or_loses_the_refund(self):
+        from datetime import timedelta as td
+
+        from .models import Refund
+        from .refund_flow import process_due_refunds
+
         order = self.place("razorpay")
         self.pay(order)
-        with mock.patch(REFUND, side_effect=RefundError("gateway down")):
+        with mock.patch(REFUND, side_effect=RefundError("gateway down")), self.captureOnCommitCallbacks(execute=True):
             r = self.cancel(order)
-        self.assertEqual(r.status_code, 422)
-        self.assertIn("nothing was cancelled", r.data["message"])
-        self.assertEqual(set(OrderItem.objects.filter(order=order).values_list("status", flat=True)), {"confirmed"})
-        self.a.refresh_from_db()
-        self.assertEqual(self.a.stock, 9)  # stock still reserved for the order
-
+        self.assertEqual(r.status_code, 200, r.data)                      # the customer's cancellation always goes through
+        self.assertEqual(set(OrderItem.objects.filter(order=order).values_list("status", flat=True)), {"cancelled"})
+        refund = Refund.objects.get(order=order)
+        self.assertEqual((refund.status, refund.attempts, refund.amount), ("failed", 1, Decimal("400.00")))
+        self.assertIn("gateway down", refund.last_error)
+        # Not due yet: the job leaves it alone. Once due, it is sent, exactly once.
+        with mock.patch(REFUND, return_value="rfnd_late") as retry:
+            process_due_refunds()
+            retry.assert_not_called()
+            Refund.objects.filter(pk=refund.pk).update(next_attempt_at=timezone.now() - td(minutes=1))
+            process_due_refunds()
+            process_due_refunds()
+        self.assertEqual(retry.call_count, 1)
+        refund.refresh_from_db()
+        self.assertEqual((refund.status, refund.gateway_refund_id), ("processed", "rfnd_late"))
+        self.assertEqual(set(OrderItem.objects.filter(order=order).values_list("refund_reference", flat=True)), {"rfnd_late"})
     def test_coupon_discount_is_shared_across_the_refund(self):
         Coupon.objects.create(code="TENOFF", discount_type="percentage", discount_value=10, seller=self.seller)
         order = self.place("razorpay", coupon="TENOFF")  # 400 - 40 = 360
         self.assertEqual(order.total, Decimal("360.00"))
         self.pay(order)
         Coupon.objects.filter(code="TENOFF").update(usage_count=1, reserved_count=0)
-        with mock.patch(REFUND, return_value="rfnd_2") as refund:
+        with mock.patch(REFUND, return_value="rfnd_2") as refund, self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(self.cancel(order).status_code, 200)
         self.assertEqual(refund.call_args.args[1], Decimal("360.00"))
         self.assertEqual(Coupon.objects.get(code="TENOFF").usage_count, 0)  # the coupon use is given back
@@ -123,7 +138,7 @@ class CustomerCancellationTests(CancellationBase):
         Order.objects.filter(pk=order.pk).update(razorpay_order_id="order_x")
         self.assertEqual(self.cancel(order).status_code, 422)
         Order.objects.filter(pk=order.pk).update(created_at=timezone.now() - timedelta(minutes=45))
-        with mock.patch(REFUND) as refund:
+        with mock.patch(REFUND) as refund, self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(self.cancel(order).status_code, 200)
         refund.assert_not_called()  # nothing was paid, so nothing to refund
         self.assertEqual(Coupon.objects.count(), 0)
@@ -149,7 +164,7 @@ class SellerCancellationTests(CancellationBase):
         order = self.place("razorpay")
         self.pay(order)
         item = OrderItem.objects.get(order=order, product=self.b)
-        with mock.patch(REFUND, return_value="rfnd_3") as refund:
+        with mock.patch(REFUND, return_value="rfnd_3") as refund, self.captureOnCommitCallbacks(execute=True):
             r = self.seller_cancel(item, reason="cannot_deliver")
         self.assertEqual(r.status_code, 200, r.data)
         self.assertEqual(refund.call_args.args[1], Decimal("300.00"))
@@ -157,21 +172,23 @@ class SellerCancellationTests(CancellationBase):
         item.refresh_from_db()
         self.assertEqual(item.refund_amount, Decimal("300.00"))
 
-    def test_seller_cancel_fails_cleanly_when_refund_fails(self):
+    def test_seller_cancel_of_a_paid_item_still_cancels_when_the_gateway_is_down(self):
+        from .models import Refund
+
         order = self.place("razorpay")
         self.pay(order)
         item = OrderItem.objects.get(order=order, product=self.b)
-        with mock.patch(REFUND, side_effect=RefundError("down")):
-            self.assertEqual(self.seller_cancel(item).status_code, 422)
+        with mock.patch(REFUND, side_effect=RefundError("down")), self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.seller_cancel(item).status_code, 200)
         item.refresh_from_db()
-        self.assertEqual(item.status, "confirmed")
-
+        self.assertEqual(item.status, "cancelled")
+        self.assertEqual(Refund.objects.get(order=order).status, "failed")
     def test_partial_seller_cancel_then_customer_cancel_refunds_every_rupee_once(self):
         Coupon.objects.create(code="TENOFF", discount_type="percentage", discount_value=10, seller=self.seller)
         order = self.place("razorpay", coupon="TENOFF")
         self.pay(order)
         refunds = []
-        with mock.patch(REFUND, side_effect=lambda o, amount, notes=None: refunds.append(amount) or f"r{len(refunds)}"):
+        with mock.patch(REFUND, side_effect=lambda o, amount, notes=None, payment_id=None, ref=None: refunds.append(amount) or f"r{len(refunds)}"), self.captureOnCommitCallbacks(execute=True):
             self.assertEqual(self.seller_cancel(OrderItem.objects.get(order=order, product=self.b)).status_code, 200)
             self.assertEqual(self.cancel(order).status_code, 200)
         self.assertEqual(sum(refunds), order.total)  # 360.00 in total, never more

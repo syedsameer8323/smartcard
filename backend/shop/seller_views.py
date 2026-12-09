@@ -242,6 +242,10 @@ class SellerOrderUpdateView(APIView):
                 f"{item.status} to {new_status}."
             )
 
+        # An online order that has not been paid for must not be packed: it may still be cancelled for non-payment.
+        if new_status != "cancelled" and order.payment_method in ("razorpay", "upi_qr") and order.payment_status != "paid":
+            raise BusinessError("This order is waiting for the customer's payment. You can start on it once payment is confirmed.")
+
         # Once a delivery partner owns the last mile, the OTP flow is the only way to "delivered".
         if new_status in ("out_for_delivery", "delivered"):
             from delivery.services import item_is_in_shipment

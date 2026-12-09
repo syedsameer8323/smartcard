@@ -15,7 +15,8 @@ from adminpanel.models import PlatformSetting
 
 from .models import OrderItem, ReturnRequest, SellerNotification
 from .notifications import notify, notify_admins_safely
-from .refunds import RefundError, item_net_shares, start_refund
+from .refund_flow import make_manual_refund, queue_refund
+from .refunds import item_net_shares
 from .serializers import BusinessError
 
 logger = logging.getLogger(__name__)
@@ -123,13 +124,16 @@ def apply_action(rr_id, action, note="", *, seller=None):
         amount = item_net_shares(order).get(item.id, 0)
         rr.refund_amount = amount
         if order.payment_status == "paid" and amount > 0:
-            try:
-                rr.refund_reference = start_refund(order, amount, {"return_request": str(rr.pk)})
-            except RefundError as exc:
-                logger.exception("Return refund failed for request %s", rr.pk)
-                raise BusinessError(f"We couldn't start the refund. {exc}")
-        else:  # cash on delivery (or unpaid): the money goes back outside the gateway
+            rr.refund_reference = "queued"
+            rr.status = new_status
+            rr.save()
+            queue_refund(order, amount, kind="return", items=[item], return_request=rr)
+        else:  # cash on delivery: SmartCart holds the cash, so SmartCart sends it back by UPI or bank transfer
             rr.refund_reference = "manual"
+            if amount > 0 and order.payment_method == "cod":
+                rr.status = new_status
+                rr.save()
+                make_manual_refund(order, amount, item=item, return_request=rr)
     rr.status = new_status
     if note:
         rr.seller_note = note
@@ -138,6 +142,11 @@ def apply_action(rr_id, action, note="", *, seller=None):
     kind_label = "return" if rr.kind == "refund" else "replacement"
     message = text.format(kind=kind_label, name=item.name)
     if new_status == "completed" and rr.kind == "refund":
-        message += " Your refund was started." if rr.refund_reference != "manual" else " The seller will send your refund directly."
+        if rr.refund_reference != "manual":
+            message += " Your refund was started."
+        elif rr.payout_details:
+            message += f" SmartCart will send your ₹{rr.refund_amount} refund to the account you gave, usually within 3 working days."
+        else:
+            message += f" Add your UPI ID or bank details under Returns so SmartCart can send your ₹{rr.refund_amount} refund."
     notify(rr.user, "return", title, message, "/returns")
     return rr

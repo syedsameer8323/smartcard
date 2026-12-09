@@ -11,4 +11,5 @@ export const dayLabel = (iso) =>
 export const STATUS = {
   pending: "Pending", confirmed: "Confirmed", processing: "Processing", shipped: "Shipped", out_for_delivery: "Out for delivery",
   awaiting_partner: "Needs a partner", assigned: "Assigned", in_transit: "Shipped by courier", delivered: "Delivered", cancelled: "Cancelled",
+  failed_attempt: "Delivery failed", returning: "Returning to seller", returned: "Returned to seller",
 };

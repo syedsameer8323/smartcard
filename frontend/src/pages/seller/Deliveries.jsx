@@ -53,6 +53,9 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { day: "numer
 
 /** Where a parcel is on its way from the seller's shelf to the customer's door. */
 function steps(s) {
+  if (["failed_attempt", "returning", "returned"].includes(s.status)) {
+    return [["Delivery failed", true, false], ["Coming back to you", s.status !== "failed_attempt", s.status === "failed_attempt"], ["Back with you", s.status === "returned", s.status === "returning"]];
+  }
   const left = ["out_for_delivery", "in_transit", "delivered"].includes(s.status);
   const assigned = left || s.status === "assigned";
   const courier = s.mode === "courier";
@@ -65,6 +68,9 @@ function steps(s) {
 }
 
 function whoCollects(s) {
+  if (s.status === "failed_attempt") return `The delivery failed (${s.failure?.label?.toLowerCase() || "see SmartCart"}). SmartCart will try again or send the parcel back to you.`;
+  if (s.status === "returning") return "The parcel is on its way back to you. Please confirm when you receive it so the stock goes back on sale.";
+  if (s.status === "returned") return "Back with you. The order was cancelled and the stock was restored.";
   if (s.status === "awaiting_partner") return "SmartCart is arranging a rider or courier. You'll be told when someone is on the way.";
   if (s.status === "assigned") return `${s.partner?.name || "A SmartCart rider"} is coming to collect this parcel. Keep it packed and ready.`;
   if (s.status === "out_for_delivery") return `${s.partner?.name || "The rider"} collected it and is delivering it now.`;
@@ -75,6 +81,13 @@ function whoCollects(s) {
 
 export default function Deliveries() {
   const res = useAsync(() => sellerApi.shipments(), []);
+  const toast = useToast();
+  const [busy, setBusy] = useState(null);
+  const received = async (id) => {
+    setBusy(id);
+    try { await sellerApi.returnReceived(id); toast.success("Thanks. The stock has been put back."); res.reload(); }
+    catch (e) { toast.error(parseApiError(e)); } finally { setBusy(null); }
+  };
   const rows = res.data?.results || [];
 
   // Keep statuses fresh while the page is open.
@@ -118,6 +131,7 @@ export default function Deliveries() {
                         {steps(s).map(([label, done, now]) => <li key={label} className={done ? "done" : now ? "now" : ""}>{done ? "✓ " : ""}{label}</li>)}
                       </ul>
                       <small className="block" style={{ marginTop: ".35rem" }}>{whoCollects(s)}</small>
+                      {s.status === "returning" && <button className="btn btn-primary btn-sm" style={{ marginTop: ".4rem" }} disabled={busy === s.id} onClick={() => received(s.id)}>I received this parcel back</button>}
                       {s.courier && <small className="muted block">{s.courier.name} · {s.courier.tracking_number}{s.courier.tracking_url && <> · <a href={s.courier.tracking_url} target="_blank" rel="noreferrer">track</a></>}</small>}
                       {s.status === "in_transit" && s.claim && !s.claim.disputed_at && <small className="muted block">The courier shows it delivered. Waiting for the customer to confirm.</small>}
                       {s.status === "in_transit" && s.claim?.disputed_at && <small className="block" style={{ color: "var(--err)" }}>The customer says it hasn't arrived. SmartCart is looking into it.</small>}

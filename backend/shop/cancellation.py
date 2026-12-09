@@ -9,7 +9,8 @@ from django.utils import timezone
 from catalog.models import Product, ProductVariant
 
 from .models import Coupon
-from .refunds import RefundError, item_net_shares, start_refund
+from .refund_flow import queue_refund
+from .refunds import item_net_shares
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,16 @@ SELLER_REASONS = {
 # A customer can cancel until the seller starts preparing the order.
 CUSTOMER_CANCELLABLE = ("pending", "confirmed")
 # An online payment that was never completed is treated as abandoned after this long.
-ABANDONED_PAYMENT_AFTER = timedelta(minutes=30)
+ABANDONED_PAYMENT_AFTER = timedelta(minutes=5)
+# ...and an online order still unpaid after this long is cancelled automatically (stock and coupon given back).
+ABANDONED_ORDER_EXPIRY = timedelta(minutes=5)
+# A UPI QR link cannot expire sooner than about 15 minutes (a Razorpay rule), so QR orders get longer before being cancelled.
+QR_ORDER_EXPIRY = timedelta(minutes=20)
+
+
+def expiry_for(order):
+    """How long an unpaid online order may wait for its payment before it is cancelled automatically."""
+    return QR_ORDER_EXPIRY if order.payment_method == "upi_qr" else ABANDONED_ORDER_EXPIRY
 
 
 def customer_cancel_block(order, items):
@@ -66,11 +76,10 @@ def release_coupon(order):
 def cancel_items(order, all_items, to_cancel, *, by, reason, note=""):
     """Cancel `to_cancel` (a subset of `all_items`): restore stock, refund paid money, free the coupon.
 
-    Must run inside a transaction. If the refund cannot be started nothing is cancelled
-    (the caller's transaction rolls back), so the customer is never left half-refunded.
-    Returns the total amount refunded (Decimal).
+    Must run inside a transaction. The refund is saved as a queued Refund in the SAME transaction and sent to the
+    gateway right after it commits (and retried until it works), so a gateway outage can delay a refund but never
+    leaves an order cancelled-without-refund or refunded-without-cancel. Returns the total amount to be refunded.
     """
-    from .serializers import BusinessError
     from .stock_alerts import schedule_back_in_stock
 
     now = timezone.now()
@@ -79,7 +88,8 @@ def cancel_items(order, all_items, to_cancel, *, by, reason, note=""):
     refund_total = Decimal("0.00")
     restocked = set()  # products that were sold out and now have stock again
 
-    for item in to_cancel:
+    # Stock is given back in a fixed (product id) order, so two cancellations can never wait on each other.
+    for item in sorted(to_cancel, key=lambda i: (i.product_id or 0, i.variant_id or 0, i.id)):
         # An item that had an option whose option row was since deleted must not inflate the product total.
         if item.product_id and (not item.variant_label or item.variant_id):
             if not Product.objects.filter(pk=item.product_id, stock__gt=0).exists():
@@ -105,19 +115,13 @@ def cancel_items(order, all_items, to_cancel, *, by, reason, note=""):
             refund_total += order.shipping_fee
 
     if paid and refund_total > 0:
-        try:
-            refund_id = start_refund(order, refund_total, {"cancelled_by": by})
-        except RefundError as exc:
-            logger.exception("Refund failed for order %s", order.pk)
-            raise BusinessError(
-                f"We couldn't start your refund, so nothing was cancelled. {exc}"
-            )
         for item in to_cancel:
-            item.refund_reference = refund_id
-
+            item.refund_reference = "queued"
     for item in to_cancel:
         item.save(update_fields=["status", "status_updated_at", "cancelled_at", "cancelled_by", "cancel_reason",
                                  "cancel_note", "refund_amount", "refund_reference"])
+    if paid and refund_total > 0:
+        queue_refund(order, refund_total, kind="cancellation", items=to_cancel)
     for product_id in restocked:
         schedule_back_in_stock(product_id)
     return refund_total

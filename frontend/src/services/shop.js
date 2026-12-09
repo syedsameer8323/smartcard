@@ -22,6 +22,7 @@ export const returnsApi = {
   request: (itemId, body) => api.post(`/orders/items/${itemId}/return/`, body),
   list: (params) => api.get("/returns/", { params }),
   cancel: (id) => api.post(`/returns/${id}/cancel/`),
+  payout: (id, body) => api.post(`/returns/${id}/payout/`, body),
 };
 
 export const notificationsApi = {
@@ -126,6 +127,8 @@ export const sellerApi = {
   pickup: () => api.get("/seller/pickup/"),
   savePickup: (payload) => api.patch("/seller/pickup/", payload),
   shipments: () => api.get("/seller/shipments/"),
+  returnReceived: (id) => api.post(`/seller/shipments/${id}/return-received/`),
+  returningParcels: () => api.get("/seller/shipments/", { params: { scope: "returns" } }),
   stats: (params) => api.get("/seller/stats/", { params }),
   earnings: (params) => api.get("/seller/earnings/", { params }),
   earningItems: (params) => api.get("/seller/earnings/items/", { params }),
@@ -149,6 +152,7 @@ export const deliveryApi = {
   start: (id) => api.post(`/delivery/shipments/${id}/start/`),
   ping: (id, body) => api.post(`/delivery/shipments/${id}/ping/`, body, { timeout: 8000 }),
   deliver: (id, otp) => api.post(`/delivery/shipments/${id}/deliver/`, { otp }),
+  failed: (id, body) => api.post(`/delivery/shipments/${id}/failed/`, body),
   route: (id, params) => api.get(`/delivery/shipments/${id}/route/`, { params, timeout: 12000 }),
   stats: () => api.get("/delivery/stats/"),
   history: (params) => api.get("/delivery/history/", { params }),

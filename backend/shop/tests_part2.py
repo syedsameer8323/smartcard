@@ -50,12 +50,12 @@ class VariantTests(APITestCase):
         self.client.post("/api/cart/items/", {"product_id": p.id, "variant_id": s.id, "quantity": 2}, format="json")
         r = self.client.post("/api/orders/", SHIP, format="json")
         self.assertEqual(r.status_code, 201, r.data)
-        self.assertEqual(r.data["items"][0]["variant_label"], "S")
-        self.assertIn("(S)", r.data["items"][0]["name"])
+        self.assertEqual(r.data["order"]["items"][0]["variant_label"], "S")
+        self.assertIn("(S)", r.data["order"]["items"][0]["name"])
         s.refresh_from_db(); p.refresh_from_db()
         self.assertEqual((s.stock, p.stock), (0, 3))
         self.assertEqual(self.client.post("/api/cart/items/", {"product_id": p.id, "variant_id": s.id}, format="json").status_code, 422)  # sold out option
-        self.assertEqual(self.client.post(f"/api/orders/{r.data['id']}/cancel/", {"reason": "changed_mind"}, format="json").status_code, 200)
+        self.assertEqual(self.client.post(f"/api/orders/{r.data['order']['id']}/cancel/", {"reason": "changed_mind"}, format="json").status_code, 200)
         s.refresh_from_db(); p.refresh_from_db()
         self.assertEqual((s.stock, p.stock), (2, 5))
 
@@ -144,10 +144,12 @@ class ReturnTests(APITestCase):
         self.client.force_authenticate(self.seller)
         for step in ("approve", "received"):
             self.client.post(f"/api/seller/returns/{rid}/{step}/")
-        with mock.patch("shop.returns.start_refund", return_value="rfnd_1") as refund:
+        with mock.patch("shop.refund_flow.start_refund", return_value="rfnd_1") as refund, self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(f"/api/seller/returns/{rid}/complete/")
-        self.assertEqual(r.data["return"]["refund_reference"], "rfnd_1")
+        self.assertEqual(r.data["return"]["refund_reference"], "queued")      # answered at once; the gateway call follows the commit
         refund.assert_called_once()
+        from shop.models import ReturnRequest
+        self.assertEqual(ReturnRequest.objects.get(pk=rid).refund_reference, "rfnd_1")
 
     def test_window_and_eligibility_rules(self):
         self.client.force_authenticate(self.cust)

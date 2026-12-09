@@ -2,6 +2,7 @@ from django.urls import path
 from rest_framework.routers import SimpleRouter
 
 from . import invoice, notifications, return_views, review_views, seller_views, shipping_docs, stock_alerts, views
+from .jobs import RunJobsView
 
 router = SimpleRouter()
 router.register("seller/coupons", views.CouponManagementViewSet, basename="seller-coupons")
@@ -19,6 +20,7 @@ urlpatterns = [
     path("orders/items/<int:item_id>/return/", return_views.CustomerReturnCreateView.as_view()),
     path("returns/", return_views.CustomerReturnListView.as_view()),
     path("returns/<int:pk>/cancel/", return_views.CustomerReturnCancelView.as_view()),
+    path("returns/<int:pk>/payout/", return_views.CustomerReturnPayoutView.as_view()),
     path("seller/documents/packing-slips/", shipping_docs.PackingSlipView.as_view()),
     path("seller/documents/labels/", shipping_docs.ShippingLabelView.as_view()),
     path("seller/returns/", return_views.SellerReturnListView.as_view()),
@@ -33,6 +35,7 @@ urlpatterns = [
     path("coupons/apply/", views.CouponApplyView.as_view()),
     path("shipping-addresses/", views.ShippingAddressListCreateView.as_view()),
     path("shipping-addresses/<int:pk>/", views.ShippingAddressDetailView.as_view()),
+    path("internal/run-jobs/", RunJobsView.as_view()),
     path("payments/razorpay/webhook/", views.RazorpayWebhookView.as_view()),
     path("payments/razorpay/<int:order_id>/create/", views.RazorpayCreateView.as_view()),
     path("payments/razorpay/<int:order_id>/verify/", views.RazorpayVerifyView.as_view()),

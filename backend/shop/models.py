@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 import hashlib
 from catalog.models import Product, ProductVariant
 
@@ -168,11 +169,15 @@ class OrderItem(models.Model):
 
     # Cancellation and refund details (filled in when the item is cancelled).
     cancelled_at = models.DateTimeField(null=True, blank=True)
-    cancelled_by = models.CharField(max_length=10, blank=True)  # "customer" or "seller"
+    cancelled_by = models.CharField(max_length=10, blank=True)  # "customer", "seller", "admin" or "system"
     cancel_reason = models.CharField(max_length=80, blank=True, default="")
     cancel_note = models.CharField(max_length=300, blank=True)
     refund_amount = models.DecimalField(max_digits=12, decimal_places=2, default=0)
     refund_reference = models.CharField(max_length=120, blank=True)
+
+    # The seller's commission rate (%) on the day this order was placed. Changing a seller's rate later never
+    # rewrites what they earned on orders that already exist.
+    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
 
     # Latest status update time.
     status_updated_at = models.DateTimeField(auto_now=True)
@@ -445,6 +450,9 @@ class ReturnRequest(models.Model):
     seller_note = models.CharField(max_length=500, blank=True)
     refund_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     refund_reference = models.CharField(max_length=120, blank=True)
+    # Cash-on-delivery refunds: where the customer wants the money sent (SmartCart has the cash, so SmartCart pays it back).
+    payout_method = models.CharField(max_length=8, blank=True)   # "upi" or "bank"
+    payout_details = models.CharField(max_length=200, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -460,3 +468,82 @@ class ReturnRequest(models.Model):
 
     def __str__(self):
         return f"Return #{self.pk} ({self.kind}, {self.status})"
+
+
+class Refund(models.Model):
+    """One money-back to a customer's original payment method, tracked from request to gateway confirmation.
+
+    Cancelling an order never waits for the payment gateway: a refund row is saved with the cancellation, and a
+    background step (and a retry job) sends it to Razorpay. So a gateway outage can delay a refund but never lose it,
+    and a refund is never sent twice.
+    """
+
+    class Kind(models.TextChoices):
+        CANCELLATION = "cancellation", "Order cancellation"
+        RETURN = "return", "Return"
+        LATE_PAYMENT = "late_payment", "Payment received for a cancelled order"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        SENDING = "sending", "Sending to gateway"
+        PROCESSED = "processed", "Accepted by gateway"
+        FAILED = "failed", "Failed, will retry"
+        NEEDS_ATTENTION = "needs_attention", "Needs attention"
+        # Cash-on-delivery refunds are paid by SmartCart by hand (UPI or bank transfer), not through the gateway.
+        AWAITING_DETAILS = "awaiting_details", "Waiting for the customer's UPI or bank details"
+        TO_PAY = "to_pay", "Ready to pay"
+
+    order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="refunds")
+    kind = models.CharField(max_length=14, choices=Kind.choices)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    payment_id = models.CharField(max_length=120, blank=True)
+    gateway_refund_id = models.CharField(max_length=120, blank=True)
+    simulated = models.BooleanField(default=False)  # Razorpay Test Mode only
+    method = models.CharField(max_length=8, default="gateway")  # "gateway" (Razorpay) or "manual" (SmartCart pays the customer)
+    payout_method = models.CharField(max_length=8, blank=True)  # manual refunds: "upi" or "bank"
+    payout_details = models.CharField(max_length=200, blank=True)
+    reminded_at = models.DateTimeField(null=True, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    last_error = models.CharField(max_length=300, blank=True)
+    next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)
+    items = models.ManyToManyField(OrderItem, blank=True, related_name="refunds")
+    return_request = models.ForeignKey("ReturnRequest", null=True, blank=True, on_delete=models.SET_NULL, related_name="refunds")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["status", "next_attempt_at"], name="shop_refund_status_c475a0_idx")]
+
+    @property
+    def reference(self):
+        """The id we put on the gateway request so an unsure request can be checked later instead of repeated."""
+        return f"smartcart-refund-{self.pk}"
+
+
+class WebhookEvent(models.Model):
+    """Every webhook Razorpay sent us: proves it is wired up, and stops a repeated delivery being applied twice."""
+
+    event_id = models.CharField(max_length=120, unique=True)
+    event = models.CharField(max_length=60)
+    outcome = models.CharField(max_length=40, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-received_at", "-id"]
+
+
+class JobRun(models.Model):
+    """The latest runs of the background jobs, so you can see they are really running."""
+
+    name = models.CharField(max_length=60, db_index=True)
+    started_at = models.DateTimeField(default=timezone.now)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    ok = models.BooleanField(default=True)
+    summary = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["-started_at", "-id"]

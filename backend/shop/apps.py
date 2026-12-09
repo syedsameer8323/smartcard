@@ -6,4 +6,4 @@ class ShopConfig(AppConfig):
     name = "shop"
 
     def ready(self):
-        from . import signals  # noqa: F401  (registers the seller notification mirror)
+        from . import checks, signals  # noqa: F401  (signals registers the seller notification mirror; checks the deploy warnings)

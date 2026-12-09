@@ -34,8 +34,25 @@ def _is_test_mode(key_id: str) -> bool:
     return (key_id or "").startswith("rzp_test_")
 
 
-def start_refund(order, amount, notes=None):
+def _already_sent(client, payment_id, ref):
+    """If an earlier, unsure attempt already created this refund at Razorpay, return its id instead of refunding twice."""
+    if not ref:
+        return None
+    try:
+        found = client.payment.fetch_multiple_refund(payment_id, {"count": 100})
+        for item in (found or {}).get("items", []):
+            if (item.get("notes") or {}).get("refund_ref") == ref or item.get("receipt") == ref:
+                return item.get("id")
+    except Exception:  # noqa: BLE001 - reconciliation is a safety net; failing to look must not block the refund
+        logger.warning("Could not list refunds for payment %s to check for a repeat", payment_id)
+    return None
+
+
+def start_refund(order, amount, notes=None, payment_id=None, ref=None):
     """Ask Razorpay to refund `amount` (rupees) of this order's captured payment.
+
+    `ref` is our own refund reference. It is sent with the request and checked first, so a request whose answer
+    was lost (timeout) can be retried without ever refunding the customer twice.
 
     Returns the refund id (or a synthetic test-mode id when the gateway rejects
     refunds in Test Mode — common with some test UPI/card methods).
@@ -44,7 +61,7 @@ def start_refund(order, amount, notes=None):
     if amount <= 0:
         raise RefundError("Nothing to refund.")
 
-    payment_id = (order.payment_reference or "").strip()
+    payment_id = (payment_id or order.payment_reference or "").strip()
     if payment_id.startswith("plink:"):
         raise RefundError(
             "This payment has no captured Razorpay payment id yet, so a refund cannot be started."
@@ -66,6 +83,10 @@ def start_refund(order, amount, notes=None):
         from razorpay.errors import BadRequestError, ServerError
 
         client = razorpay.Client(auth=(key_id, key_secret))
+
+        earlier = _already_sent(client, payment_id, ref) if not _is_test_mode(key_id) else None
+        if earlier:
+            return earlier
 
         # Fetch payment to validate status and remaining refundable amount
         try:
@@ -119,20 +140,13 @@ def start_refund(order, amount, notes=None):
         if amount_paise > remaining_paise:
             amount_paise = remaining_paise
 
-        # Try several payload shapes — Razorpay is picky and varies by method/SDK version
+        # Try several payload shapes — Razorpay is picky and varies by method/SDK version.
+        # Every shape carries our reference first, so a repeat can be recognised; bare shapes are the last resort.
+        tag = {"refund_ref": ref or "", **{k: str(v) for k, v in (notes or {}).items()}} if ref else (notes or {})
         attempts = []
-
-        # 1) Full refund when amounts match (simplest — often works when partial fails)
-        if amount_paise >= remaining_paise:
-            attempts.append({})  # empty body = full refund
-
-        # 2) Amount only (no speed, no notes)
+        if tag:
+            attempts.append({"amount": amount_paise, "speed": "normal", "notes": tag, **({"receipt": ref} if ref else {})})
         attempts.append({"amount": amount_paise})
-
-        # 3) Amount + speed
-        attempts.append({"amount": amount_paise, "speed": "normal"})
-
-        # 4) Amount + optimum speed
         attempts.append({"amount": amount_paise, "speed": "optimum"})
 
         last_error = None

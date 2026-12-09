@@ -40,3 +40,9 @@
 .partner-tip:before{border-top-color:var(--brand)!important}
 .map-legend{display:flex;gap:1rem;flex-wrap:wrap;font-size:.8rem;color:var(--muted);margin-top:.5rem}
 .map-legend .lg-line{display:inline-block;width:18px;height:0;border-top:3px solid #d9341a;vertical-align:middle}
+
+/* Failed deliveries and returns */
+.status-failed_attempt,.status-returning{background:var(--amber-bg);color:var(--amber)}
+.status-returned{background:var(--surface-2);color:var(--muted)}
+.fd-box{display:grid;gap:.5rem;margin-top:.5rem}
+.payout-form{display:grid;gap:.5rem;margin-top:.5rem;max-width:380px}

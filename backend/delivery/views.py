@@ -6,7 +6,8 @@ from django.core.validators import validate_email
 from django.db import transaction
 from decimal import Decimal, InvalidOperation
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Q, Sum, Value
+from django.db.models.functions import Coalesce
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from django.shortcuts import get_object_or_404
@@ -126,7 +127,7 @@ class PartnerShipmentListView(APIView):
 
     def get(self, request):
         qs = shipment_qs().filter(partner__user=request.user).live()
-        active = qs.filter(status__in=(ShipmentStatus.ASSIGNED, ShipmentStatus.OUT_FOR_DELIVERY))
+        active = qs.filter(status__in=(ShipmentStatus.ASSIGNED, ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.FAILED_ATTEMPT, ShipmentStatus.RETURNING))
         done = qs.filter(status=ShipmentStatus.DELIVERED).order_by("-delivered_at")[:15]
         return Response({"active": [partner_payload(s) for s in active], "recent": [partner_payload(s) for s in done]})
 
@@ -159,6 +160,16 @@ class PartnerPingView(APIView):
             accuracy=request.data.get("accuracy"), simulated=bool(request.data.get("simulated")),
         )
         return Response({"stored": stored, "eta": shipment.eta})
+
+
+class PartnerFailedView(APIView):
+    """The rider could not deliver: POST reason (see FAIL_REASONS) and an optional note."""
+
+    permission_classes = [IsApprovedPartner]
+
+    def post(self, request, pk):
+        s = services.report_failed_attempt(pk, request.user, request.data.get("reason"), request.data.get("note"))
+        return Response(partner_payload(get_object_or_404(shipment_qs(), pk=s.pk)))
 
 
 class PartnerDeliverView(APIView):
@@ -215,6 +226,12 @@ class SellerShipmentListView(APIView):
 
     def get(self, request):
         services.finalize_due_courier_claims()
+        if request.query_params.get("scope") == "returns":
+            # Parcels that could not be delivered and are coming back, or already came back. (A returned parcel's order was
+            # cancelled, so the normal list below, which only shows parcels with live items, never includes it.)
+            back = (ShipmentStatus.FAILED_ATTEMPT, ShipmentStatus.RETURNING, ShipmentStatus.RETURNED)
+            qs = shipment_qs().filter(seller=request.user, status__in=back).order_by("-updated_at")
+            return Response({"results": [seller_payload(s) for s in qs[:50]]})
         qs = shipment_qs().filter(seller=request.user).live().exclude(status=ShipmentStatus.CANCELLED)
         return Response({"results": [seller_payload(s) for s in qs[:100]]})
 
@@ -328,7 +345,7 @@ class AdminShipmentListView(APIView):
         if status in ShipmentStatus.values:
             qs = qs.filter(status=status)
         elif status == "open":   # parcels waiting for a rider or courier, or assigned and not yet picked up
-            qs = qs.filter(status__in=(ShipmentStatus.AWAITING_PARTNER, ShipmentStatus.ASSIGNED))
+            qs = qs.filter(status__in=(ShipmentStatus.AWAITING_PARTNER, ShipmentStatus.ASSIGNED, ShipmentStatus.FAILED_ATTEMPT, ShipmentStatus.RETURNING))
         if request.query_params.get("cash") == "pending":   # cash-on-delivery money not yet handed back to SmartCart
             qs = qs.filter(status=ShipmentStatus.DELIVERED, cod_amount__gt=0, cod_remitted_at__isnull=True)
         if request.query_params.get("courier") == "unpaid":
@@ -380,6 +397,49 @@ class AdminCourierView(APIView):
         s = services.ship_via_courier(pk, **_courier_fields(request.data))
         log_action(request, "delivery.courier", s, order=s.order.code, courier=s.courier_name, tracking=s.tracking_number, cost=str(s.courier_cost))
         return Response(staff_payload(get_object_or_404(shipment_qs(), pk=s.pk)))
+
+
+class AdminRetryDeliveryView(APIView):
+    """Try a failed delivery again: POST [partner_id] (defaults to the same rider)."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        s = services.retry_delivery(pk, request.data.get("partner_id"))
+        log_action(request, "delivery.retry", s, order=s.order.code, partner=s.partner.user.email)
+        return Response(staff_payload(get_object_or_404(shipment_qs(), pk=s.pk)))
+
+
+class AdminReturnView(APIView):
+    """Send a failed (or courier-held) parcel back to the seller."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        s = services.start_return(pk, reason=str(request.data.get("reason") or ""))
+        log_action(request, "delivery.return_started", s, order=s.order.code)
+        return Response(staff_payload(get_object_or_404(shipment_qs(), pk=s.pk)))
+
+
+class AdminReturnReceivedView(APIView):
+    """The parcel is back with the seller (admin confirms on their behalf)."""
+
+    permission_classes = [IsSuperAdmin]
+
+    def post(self, request, pk):
+        s = services.complete_return(pk)
+        log_action(request, "delivery.return_received", s, order=s.order.code)
+        return Response(staff_payload(get_object_or_404(shipment_qs(), pk=s.pk)))
+
+
+class SellerReturnReceivedView(APIView):
+    """The seller confirms the returned parcel is back. This cancels the order items and restores the stock."""
+
+    permission_classes = [IsSeller]
+
+    def post(self, request, pk):
+        s = services.complete_return(pk, seller=request.user)
+        return Response(seller_payload(get_object_or_404(shipment_qs(), pk=s.pk)))
 
 
 class AdminAutoAssignView(APIView):
@@ -515,12 +575,16 @@ class AdminDeliveryEconomicsView(APIView):
         local = delivered.filter(managed_by="platform").count()
         courier = delivered.filter(managed_by="courier").count()
         sales = ExpressionWrapper(F("price") * F("quantity"), output_field=DecimalField(max_digits=14, decimal_places=2))
-        commission = ExpressionWrapper(F("price") * F("quantity") * F("seller__seller_profile__commission_rate") / Decimal("100"),
+        commission = ExpressionWrapper(F("price") * F("quantity") * Coalesce(F("commission_rate"), F("seller__seller_profile__commission_rate"), Value(Decimal("0.00")), output_field=DecimalField(max_digits=5, decimal_places=2)) / Decimal("100"),
                                        output_field=DecimalField(max_digits=18, decimal_places=4))
         items = OrderItem.objects.filter(status="delivered", **item_filter).aggregate(sales=Sum(sales), commission=Sum(commission))
 
+        returned = Shipment.objects.filter(status=ShipmentStatus.RETURNED)
+        if days:
+            returned = returned.filter(returned_at__gte=since)
+        back = returned.aggregate(n=Count("id"), rider=Sum("partner_fee"), courier=Sum("courier_cost"))
         revenue = Decimal(items["commission"] or 0) + Decimal(agg["seller_fees"] or 0)
-        costs = Decimal(agg["partner_fees"] or 0) + Decimal(agg["courier_cost"] or 0)
+        costs = Decimal(agg["partner_fees"] or 0) + Decimal(agg["courier_cost"] or 0) + Decimal(back["rider"] or 0) + Decimal(back["courier"] or 0)
         # Money SmartCart still has to pay out, or still has to get back.
         earned, paid = partner_money()
         owed_riders = sum((Decimal(v or 0) for v in earned.values()), Decimal(0)) - sum((Decimal(v or 0) for v in paid.values()), Decimal(0))
@@ -534,6 +598,7 @@ class AdminDeliveryEconomicsView(APIView):
             "sales": money(items["sales"]), "commission": money(items["commission"]), "seller_delivery_fees": money(agg["seller_fees"]),
             "revenue": money(revenue), "rider_fees": money(agg["partner_fees"]), "courier_costs": money(agg["courier_cost"]),
             "delivery_costs": money(costs), "net": money(revenue - costs),
+            "returned_parcels": back["n"] or 0, "returned_cost": money(Decimal(back["rider"] or 0) + Decimal(back["courier"] or 0)),
             "per_parcel": {"revenue": per(revenue), "cost": per(costs), "net": per(revenue - costs)},
             "to_pay": {"riders": money(owed_riders), "couriers": money(courier_unpaid)},
             "cash_to_receive": {"from_riders": money(cash_riders), "from_couriers": money(cash_couriers), "total": money(Decimal(cash_riders or 0) + Decimal(cash_couriers or 0))},

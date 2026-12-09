@@ -216,13 +216,13 @@ class AdminAnalyticsView(APIView):
         per_seller = defaultdict(lambda: {"gross": Decimal("0"), "commission": Decimal("0")})
         per_bucket = {b: {"gross": Decimal("0"), "commission": Decimal("0")} for b in buckets}
         rows = (OrderItem.objects.filter(status=OrderItem.Status.DELIVERED, delivered_at__gte=ws, delivered_at__lt=we, seller__isnull=False)
-                .order_by().values_list("delivered_at", "seller_id", "price", "quantity"))
-        for delivered, sid, price, qty in rows.iterator(chunk_size=2000):
+                .order_by().values_list("delivered_at", "seller_id", "price", "quantity", "commission_rate"))
+        for delivered, sid, price, qty, saved_rate in rows.iterator(chunk_size=2000):
             b = key(timezone.localtime(delivered).date())
             if b not in per_bucket:
                 continue
             gross = price * qty
-            rate = profiles.get(sid, {}).get("commission_rate", Decimal("10.00"))
+            rate = saved_rate if saved_rate is not None else profiles.get(sid, {}).get("commission_rate", Decimal("10.00"))
             commission = (gross * rate / Decimal("100")).quantize(CENT, rounding=ROUND_HALF_UP)
             for target in (per_seller[sid], per_bucket[b]):
                 target["gross"] += gross

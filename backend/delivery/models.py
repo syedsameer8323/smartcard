@@ -65,6 +65,9 @@ class ShipmentStatus(models.TextChoices):
     IN_TRANSIT = "in_transit", "Shipped by courier"
     DELIVERED = "delivered", "Delivered"
     CANCELLED = "cancelled", "Cancelled"
+    FAILED_ATTEMPT = "failed_attempt", "Delivery attempt failed"   # rider still has the parcel; SmartCart decides: retry or return
+    RETURNING = "returning", "Returning to seller"
+    RETURNED = "returned", "Returned to seller"
 
 
 ACTIVE_STATUSES = (
@@ -72,6 +75,8 @@ ACTIVE_STATUSES = (
     ShipmentStatus.ASSIGNED,
     ShipmentStatus.OUT_FOR_DELIVERY,
     ShipmentStatus.IN_TRANSIT,
+    ShipmentStatus.FAILED_ATTEMPT,
+    ShipmentStatus.RETURNING,
 )
 
 
@@ -140,6 +145,13 @@ class Shipment(models.Model):
     cod_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     cod_remitted_at = models.DateTimeField(null=True, blank=True)
     cod_remit_ref = models.CharField(max_length=120, blank=True)
+    # Failed delivery: customer unavailable, wrong address, refused. The parcel goes back to the seller after the last try.
+    delivery_attempts = models.PositiveSmallIntegerField(default=0)
+    failure_reason = models.CharField(max_length=30, blank=True)
+    failure_note = models.CharField(max_length=200, blank=True)
+    failed_at = models.DateTimeField(null=True, blank=True)
+    return_started_at = models.DateTimeField(null=True, blank=True)
+    returned_at = models.DateTimeField(null=True, blank=True)
     # What the seller is charged for SmartCart handling the delivery (from the platform setting when it is delivered).
     seller_fee = models.DecimalField(max_digits=8, decimal_places=2, default=0)
 

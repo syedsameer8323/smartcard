@@ -82,6 +82,11 @@ def partner_row(partner, active_count=None):
     return row
 
 
+def _fail_label(reason):
+    from .services import FAIL_REASONS
+    return FAIL_REASONS.get(reason, reason)
+
+
 def shipment_core(s):
     """Fields every audience may see."""
     items = list(s.items.all())
@@ -107,6 +112,11 @@ def shipment_core(s):
         "managed_by": s.managed_by,
         "ready_for_pickup_at": s.ready_for_pickup_at,
         "accuracy_m": s.last_accuracy_m,
+        "delivery_attempts": s.delivery_attempts,
+        "failure": ({"reason": s.failure_reason, "label": _fail_label(s.failure_reason), "note": s.failure_note, "at": s.failed_at}
+                    if s.failure_reason else None),
+        "return_started_at": s.return_started_at,
+        "returned_at": s.returned_at,
         "claim": ({"claimed_at": s.delivery_claimed_at, "proof_url": s.delivery_proof_url, "note": s.delivery_claim_note,
                    "auto_confirm_at": s.delivery_claimed_at + timedelta(days=3), "disputed_at": s.delivery_disputed_at,
                    "dispute_reason": s.dispute_reason} if s.delivery_claimed_at else None),

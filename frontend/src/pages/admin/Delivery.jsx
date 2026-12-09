@@ -126,8 +126,22 @@ function Dispatch({ isSuper }) {
               <div className="dq-route"><Place title="Pickup" d={s.pickup_details} /><Place title="Drop" d={s.drop_details} /></div>
               {problems && <small className="rd-err" style={{ color: "var(--err)" }}>The seller hasn't set a pickup location, so a rider can't be sent yet. Ask {s.store_name} to set it under Pickups & delivery.</small>}
               {s.needs_courier && <small style={{ color: "var(--amber)" }}><b>{s.mode === "courier" ? "Too far for a local rider." : "No rider on duty within range."}</b> Book a courier for this parcel.</small>}
+              {s.status === "failed_attempt" && <small style={{ color: "var(--err)" }}><b>Delivery failed (attempt {s.delivery_attempts}):</b> {s.failure?.label}{s.failure?.note ? `, "${s.failure.note}"` : ""}. {s.partner?.name || "The rider"} still has the parcel.</small>}
+              {s.status === "returning" && <small>Going back to <b>{s.store_name}</b>. Waiting for the seller to confirm it arrived; then the order is cancelled, stock restored{s.payment_method === "cod" ? "" : " and the customer refunded"}.</small>}
               {s.status === "assigned" && s.partner && <small>Assigned to <b>{s.partner.name}</b>{s.partner.phone ? ` · ${s.partner.phone}` : ""}. Waiting for pickup.</small>}
-              {isSuper && (
+              {isSuper && s.status === "failed_attempt" && (
+                <div className="dq-actions">
+                  {s.delivery_attempts < 2 && <button className="btn btn-primary btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.retryDelivery(s.id), "Sent out again with a new delivery code")}>Try again{s.partner ? ` (${s.partner.name})` : ""}</button>}
+                  <button className="btn btn-outline btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.returnToSeller(s.id), "Parcel is going back to the seller")}>Return to seller</button>
+                  <small className="muted">{s.delivery_attempts >= 2 ? "Already tried twice. " : ""}If nobody decides, it goes back automatically.</small>
+                </div>
+              )}
+              {isSuper && s.status === "returning" && (
+                <div className="dq-actions">
+                  <button className="btn btn-primary btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.returnReceived(s.id), "Marked as back with the seller. Order cancelled.")}>Parcel is back with the seller</button>
+                </div>
+              )}
+              {isSuper && (s.status === "awaiting_partner" || s.status === "assigned") && (
                 <div className="dq-actions">
                   <button className="btn btn-outline btn-sm" onClick={() => setPreview(s)}>Preview trip</button>
                   {s.mode !== "courier" && s.status === "awaiting_partner" && <button className="btn btn-primary btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.autoAssignShipment(s.id), "Done")}>Auto-assign nearest rider</button>}
@@ -193,6 +207,7 @@ function Couriers({ isSuper }) {
                 <button className="btn btn-outline btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.resolveCourier(s.id, { outcome: "not_delivered", note: "Rejected after review" }), "Claim rejected")}>Not delivered</button>
               </>}
               {!s.claim && <button className="btn btn-outline btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.courierDelivered(s.id), "Marked as delivered")}>Force delivered</button>}
+              {!s.claim && <button className="btn btn-outline btn-sm" disabled={busy === s.id} onClick={() => run(s.id, () => adminApi.returnToSeller(s.id, { reason: "Courier is returning the parcel" }), "Parcel is going back to the seller")}>Courier is returning it</button>}
             </div>
           )}
           {proofFor === s.id && (
@@ -280,7 +295,7 @@ function Economics() {
           <div className="dq-stats">
             <Stat label="Parcels delivered" value={d.parcels} hint={`${d.local_parcels} by rider · ${d.courier_parcels} by courier`} />
             <Stat label="Revenue from delivered sales" value={rs(d.revenue)} hint={`commission ${rs(d.commission)} + seller fees ${rs(d.seller_delivery_fees)}`} />
-            <Stat label="Delivery costs" value={rs(d.delivery_costs)} hint={`riders ${rs(d.rider_fees)} + couriers ${rs(d.courier_costs)}`} />
+            <Stat label="Delivery costs" value={rs(d.delivery_costs)} hint={`riders ${rs(d.rider_fees)} + couriers ${rs(d.courier_costs)}${d.returned_parcels ? ` + ${d.returned_parcels} returned parcel${d.returned_parcels > 1 ? "s" : ""} ${rs(d.returned_cost)}` : ""}`} />
             <Stat label={d.net >= 0 ? "Left after delivery costs" : "Lost on delivery"} value={rs(d.net)} tone={d.net >= 0 ? "good" : "bad"} />
           </div>
           <section className="panel pad" style={{ marginTop: ".75rem" }}>
@@ -314,7 +329,7 @@ function Shipments({ isSuper }) {
         <input className="ctl" placeholder="Search order no. or name" aria-label="Search shipments" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="ctl" aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All statuses</option>
-          {["awaiting_partner", "assigned", "out_for_delivery", "in_transit", "delivered"].map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
+          {["awaiting_partner", "assigned", "out_for_delivery", "in_transit", "delivered", "failed_attempt", "returning", "returned"].map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}
         </select>
       </div>
       {res.error ? <EmptyState icon="alert" title="Couldn't load shipments" text={res.error} />

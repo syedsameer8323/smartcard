@@ -11,6 +11,35 @@ import "../../styles/phase3b.css";
 
 const STEPS = ["requested", "approved", "received", "completed"];
 
+/** Cash-on-delivery refunds: SmartCart holds the cash, so it needs to know where to send the money. */
+function PayoutForm({ r, onSaved }) {
+  const toast = useToast();
+  const [f, setF] = useState({ method: "upi", upi_id: "", account_name: "", account_number: "", ifsc: "" });
+  const [busy, setBusy] = useState(false);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const save = async () => {
+    setBusy(true);
+    try { await returnsApi.payout(r.id, f); toast.success("Thanks. We'll send your refund to this account."); onSaved(); }
+    catch (e) { toast.error(parseApiError(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="payout-form">
+      <small><b>Where should we send your {money(r.refund_amount || 0)} refund?</b> You paid cash, so we'll pay you back by UPI or bank transfer.</small>
+      <select className="ctl" aria-label="Refund method" value={f.method} onChange={set("method")}><option value="upi">UPI ID</option><option value="bank">Bank account</option></select>
+      {f.method === "upi" ? (
+        <input className="ctl" placeholder="yourname@okbank" aria-label="UPI ID" value={f.upi_id} onChange={set("upi_id")} />
+      ) : (
+        <>
+          <input className="ctl" placeholder="Account holder name" aria-label="Account holder name" value={f.account_name} onChange={set("account_name")} />
+          <input className="ctl" inputMode="numeric" placeholder="Account number" aria-label="Account number" value={f.account_number} onChange={set("account_number")} />
+          <input className="ctl" placeholder="IFSC code" aria-label="IFSC code" value={f.ifsc} onChange={set("ifsc")} />
+        </>
+      )}
+      <button className="btn btn-primary btn-sm" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save refund details"}</button>
+    </div>
+  );
+}
+
 export function ReturnProgress({ status }) {
   if (status === "rejected" || status === "cancelled") return <span className={`ret-chip ${status === "rejected" ? "bad" : "wait"}`}>{status === "rejected" ? "Declined" : "Cancelled"}</span>;
   const at = STEPS.indexOf(status);
@@ -49,7 +78,15 @@ export default function Returns() {
                   <ReturnProgress status={r.status} />
                   {r.note && <small className="muted block">You wrote: {r.note}</small>}
                   {r.seller_note && <small className="block">Seller: {r.seller_note}</small>}
-                  {r.status === "completed" && r.kind === "refund" && <small className="good block">{r.refund_reference === "manual" ? `Refund of ${money(r.refund_amount)}: the seller will send it to you directly.` : `Refund of ${money(r.refund_amount)} started.`}</small>}
+                  {r.status === "completed" && r.kind === "refund" && (
+                    <small className="good block">
+                      {r.refund_reference === "queued" || (r.refund_reference && !r.refund_reference.startsWith("manual")) ? `Refund of ${money(r.refund_amount)} started to your original payment method.`
+                        : r.refund_reference?.startsWith("manual:") ? `Refund of ${money(r.refund_amount)} sent to ${r.payout}. Reference ${r.refund_reference.slice(7)}.`
+                        : r.payout ? `Refund of ${money(r.refund_amount)} will be sent to ${r.payout}, usually within 3 working days.`
+                        : `Refund of ${money(r.refund_amount)} is waiting for your UPI or bank details.`}
+                    </small>
+                  )}
+                  {r.needs_payout && <PayoutForm r={r} onSaved={res.reload} />}
                 </div>
                 {r.status === "requested" && <button className="btn btn-outline btn-sm" disabled={busy === r.id} onClick={() => cancel(r.id)}>Cancel request</button>}
               </article>
