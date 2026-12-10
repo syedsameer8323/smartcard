@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
+from shop.dblocks import lock_rows
 from django.db.models import F, Q
 from decimal import Decimal
 
@@ -143,7 +144,7 @@ def item_is_in_shipment(item):
 
 
 def _live_items(shipment):
-    return list(shipment.items.exclude(status="cancelled").select_for_update())
+    return list(lock_rows(shipment.items.exclude(status="cancelled")))
 
 
 @transaction.atomic
@@ -480,7 +481,7 @@ def _clean_cost(value):
 @transaction.atomic
 def ship_via_courier(shipment_id, *, seller=None, courier_name="", tracking_number="", tracking_url="", expected_delivery=None, courier_cost=None):
     """SmartCart books a courier for a parcel (any distance). Frees any local rider and tells the customer how to track it."""
-    qs = Shipment.objects.select_for_update().select_related("order", "order__user")
+    qs = lock_rows(Shipment.objects.select_related("order", "order__user"))
     if seller is not None:
         qs = qs.filter(seller=seller)
     s = qs.filter(pk=shipment_id).first()
@@ -551,7 +552,7 @@ def _finish_courier(s, how):
 
 
 def _courier_shipment(shipment_id, *, seller=None, customer=None):
-    qs = Shipment.objects.select_for_update().select_related("order", "order__user")
+    qs = lock_rows(Shipment.objects.select_related("order", "order__user"))
     if seller is not None:
         qs = qs.filter(seller=seller)
     if customer is not None:
@@ -708,7 +709,7 @@ def report_failed_attempt(shipment_id, user, reason, note=""):
 @transaction.atomic
 def retry_delivery(shipment_id, partner_id=None):
     """Admin: send the parcel out again, with the same rider or another one. Needs a fresh delivery code."""
-    s = Shipment.objects.select_for_update().select_related("order", "partner__user").filter(pk=shipment_id).first()
+    s = lock_rows(Shipment.objects.select_related("order", "partner__user")).filter(pk=shipment_id).first()
     if s is None:
         raise BusinessError("Shipment not found.")
     if s.status != ShipmentStatus.FAILED_ATTEMPT:
@@ -731,7 +732,7 @@ def retry_delivery(shipment_id, partner_id=None):
 @transaction.atomic
 def start_return(shipment_id, *, reason=""):
     """Send a parcel back to the seller (failed delivery, or a courier returning it)."""
-    s = Shipment.objects.select_for_update().select_related("order", "order__user").filter(pk=shipment_id).first()
+    s = lock_rows(Shipment.objects.select_related("order", "order__user")).filter(pk=shipment_id).first()
     if s is None:
         raise BusinessError("Shipment not found.")
     courier_back = s.status == ShipmentStatus.IN_TRANSIT and s.mode == ShipmentMode.COURIER
@@ -753,7 +754,7 @@ def complete_return(shipment_id, *, seller=None):
     """The parcel is back with the seller. The order items are cancelled: stock goes back on sale and a paid order is refunded."""
     from shop.cancellation import cancel_items
 
-    qs = Shipment.objects.select_for_update().select_related("order")
+    qs = lock_rows(Shipment.objects.select_related("order"))
     if seller is not None:
         qs = qs.filter(seller=seller)
     s = qs.filter(pk=shipment_id).first()
@@ -762,7 +763,7 @@ def complete_return(shipment_id, *, seller=None):
     if s.status != ShipmentStatus.RETURNING:
         raise BusinessError("This parcel is not on its way back.")
     order = Order.objects.select_for_update().get(pk=s.order_id)
-    all_items = list(order.items.select_for_update().select_related("product", "seller"))
+    all_items = list(lock_rows(order.items.select_related("product", "seller")))
     mine = set(s.items.values_list("id", flat=True))
     to_cancel = [i for i in all_items if i.id in mine and i.status != "cancelled"]
     refunded = cancel_items(order, all_items, to_cancel, by="system", reason="Could not be delivered") if to_cancel else 0

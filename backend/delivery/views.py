@@ -4,6 +4,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import validate_email
 from django.db import transaction
+from shop.dblocks import lock_rows
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Count, Q, Sum, Value
@@ -639,7 +640,7 @@ class AdminPartnerPayoutView(APIView):
 
     @transaction.atomic
     def post(self, request, pk):
-        partner = get_object_or_404(DeliveryPartner.objects.select_for_update().select_related("user"), pk=pk, seller__isnull=True)
+        partner = get_object_or_404(lock_rows(DeliveryPartner.objects.select_related("user")), pk=pk, seller__isnull=True)
         try:
             amount = Decimal(str(request.data.get("amount"))).quantize(Decimal("0.01"))
         except (InvalidOperation, TypeError):
