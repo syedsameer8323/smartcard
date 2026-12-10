@@ -54,7 +54,7 @@ export default function Footer() {
 
         <div>
           <h4>Support</h4>
-          <a href="mailto:smartcartapical@gmail.com">smartcartapica@gmail.com</a>
+          <a href="mailto:smartcartapical@gmail.com">smartcartapical@gmail.com</a>
           <span>Mon–Sat, 6am–12am</span>
           {customer && <Link to="/orders">Track an order</Link>}
           {customer && <Link to="/support">Help &amp; support</Link>}
