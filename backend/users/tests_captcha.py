@@ -46,7 +46,8 @@ class CaptchaEnforcedTests(APITestCase):
             self.assertEqual(post.call_args.kwargs["data"]["response"], "tok")
             self.assertEqual(post.call_args.kwargs["data"]["secret"], "test-secret")
             r = self.client.post(REGISTER, {**self.register_body, "recaptcha_token": "tok"}, format="json")
-            self.assertEqual(r.status_code, 201)
+            self.assertEqual(r.status_code, 200)  # step 1 of sign-up passed the CAPTCHA and emailed a code
+            self.assertTrue(r.data["verification_required"])
 
     def test_rejected_token_is_blocked(self):
         with google({"success": False, "error-codes": ["timeout-or-duplicate"]}):

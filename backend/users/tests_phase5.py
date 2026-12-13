@@ -103,13 +103,15 @@ class ActivityTests(Base):
             self.assertTrue(UserActivity.objects.filter(user=self.cust, action="order.placed").exists())
 
     def test_registration_is_recorded_and_new_sellers_alert_admins(self):
+        from .testing import register_and_verify
+        body = {"name": "New Seller", "email": "ns@x.com", "password": "Str0ng!Pass#99",
+                "confirm_password": "Str0ng!Pass#99", "role": "seller"}
         with mock.patch("users.views.captcha_error_response", return_value=None):
-            r = self.client.post("/api/auth/register/", {"name": "New Seller", "email": "ns@x.com", "password": "Str0ng!Pass#99",
-                                                          "confirm_password": "Str0ng!Pass#99", "role": "seller"}, format="json")
-        if r.status_code == 201:
-            u = User.objects.get(email="ns@x.com")
-            self.assertTrue(UserActivity.objects.filter(user=u, action="register").exists())
-            self.assertTrue(CustomerNotification.objects.filter(user=self.admin, title="New seller application").exists())
+            r = register_and_verify(self.client, body)
+        self.assertEqual(r.status_code, 201)
+        u = User.objects.get(email="ns@x.com")
+        self.assertTrue(UserActivity.objects.filter(user=u, action="register").exists())
+        self.assertTrue(CustomerNotification.objects.filter(user=self.admin, title="New seller application").exists())
 
 
 class InboxTests(Base):

@@ -46,15 +46,16 @@ export default function Register() {
     setSubmitting(true);
     try {
       const { terms, ...payload } = form;
-      await register({
+      const result = await register({
         ...payload,
         name: payload.name.trim(),
         email: payload.email.trim().toLowerCase(),
         recaptcha_token: token,
       });
-      navigate("/login", {
+      // The account is only created once the emailed code is entered.
+      navigate("/verify-email", {
         replace: true,
-        state: { message: "Account created successfully. Check your inbox for a welcome email, then sign in." },
+        state: { challengeId: result.challenge_id, emailHint: result.email_hint, role: payload.role },
       });
     } catch (error) {
       const { message, fieldErrors } = parseApiError(error);
@@ -70,7 +71,7 @@ export default function Register() {
   return (
     <AuthLayout
       title="Create your account"
-      subtitle="Join SmartCart and start discovering products made for you."
+      subtitle="Join SmartCart and start discovering products made for you. We'll email you a code to verify your address."
       footer={<>Already have an account? <Link to="/login">Login</Link></>}
     >
       {formError && <div className="alert alert-error" role="alert">{formError}</div>}

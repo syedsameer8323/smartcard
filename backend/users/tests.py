@@ -24,9 +24,23 @@ VALID = {
 class AuthTests(APITestCase):
 
     def register(self, **over):
+        """Step 1 of sign-up: asks for the emailed code. No account exists yet."""
+        with patch("users.views.send_registration_otp_email") as send:
+            response = self.client.post(
+                REG,
+                {**VALID, **over},
+                format="json",
+            )
+        self.last_code = send.call_args.args[2] if send.called else None
+        return response
+
+    def register_verified(self, **over):
+        """Both steps: request the code, then enter it. Returns the verify response (the account now exists)."""
+        first = self.register(**over)
+        self.assertEqual(first.status_code, 200, first.data)
         return self.client.post(
-            REG,
-            {**VALID, **over},
+            REG + "verify/",
+            {"challenge_id": first.data["challenge_id"], "code": self.last_code},
             format="json",
         )
 
@@ -42,10 +56,10 @@ class AuthTests(APITestCase):
         )
 
     def test_register_customer_and_seller(self):
-        response = self.register()
+        response = self.register_verified()
         self.assertEqual(response.status_code, 201)
 
-        response = self.register(
+        response = self.register_verified(
             email="s@example.com",
             role="seller",
         )
@@ -61,7 +75,7 @@ class AuthTests(APITestCase):
         self.assertFalse(User.objects.exists())
 
     def test_extra_privilege_fields_ignored(self):
-        self.register(
+        self.register_verified(
             is_staff=True,
             is_superuser=True,
         )
@@ -71,7 +85,7 @@ class AuthTests(APITestCase):
         self.assertFalse(user.is_staff or user.is_superuser)
 
     def test_duplicate_email_409(self):
-        self.register()
+        self.register_verified()
 
         response = self.register(email="JOHN@example.com")
 
@@ -99,7 +113,7 @@ class AuthTests(APITestCase):
         )
 
     def test_password_is_hashed(self):
-        self.register()
+        self.register_verified()
 
         user = User.objects.get()
 
@@ -109,7 +123,7 @@ class AuthTests(APITestCase):
         )
 
     def test_login_me_refresh_logout(self):
-        self.register()
+        self.register_verified()
 
         # Mock email sending so the test does not depend on SMTP.
         with (
@@ -207,7 +221,7 @@ class AuthTests(APITestCase):
         self.assertEqual(retry_response.status_code, 401)
 
     def test_bad_login_401(self):
-        self.register()
+        self.register_verified()
 
         response = self.login(password="wrong")
 

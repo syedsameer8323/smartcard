@@ -67,8 +67,11 @@ export function AuthProvider({ children }) {
   }, []);
 
   // "Continue with Google": the backend verifies the Google ID token and returns JWTs directly (no OTP).
-  const googleLogin = useCallback(async ({ credential, remember = true }) => {
-    const { data } = await authApi.googleLogin(credential);
+  // A brand-new Google user must choose shop or sell (`intent`); until they do, the server creates nothing and
+  // answers needs_role, which is returned here as { needsRole, name, email } with no session started.
+  const googleLogin = useCallback(async ({ credential, remember = true, intent }) => {
+    const { data } = await authApi.googleLogin(credential, intent);
+    if (data.needs_role) return { needsRole: true, name: data.name, email: data.email };
     tokenStorage.set(data.access, data.refresh, remember);
     setUser(data.user);
     return { user: data.user, created: !!data.created };
@@ -79,7 +82,10 @@ export function AuthProvider({ children }) {
     return data;
   }, []);
 
+  // Sign-up step 1: validates the form and emails a code. The account is only created by verifyRegistration.
   const register = useCallback(async (payload) => (await authApi.register(payload)).data, []);
+  const verifyRegistration = useCallback(async ({ challenge_id, code }) => (await authApi.verifyRegistration({ challenge_id, code })).data, []);
+  const resendRegistrationOTP = useCallback(async (challenge_id) => (await authApi.resendRegistrationOTP({ challenge_id })).data, []);
 
   const logout = useCallback(async () => {
     const refresh = tokenStorage.get("refresh");
@@ -102,10 +108,12 @@ export function AuthProvider({ children }) {
     googleLogin,
     resendLoginOTP,
     register,
+    verifyRegistration,
+    resendRegistrationOTP,
     logout,
     getCurrentUser,
     refreshToken: refreshAccessToken,
-  }), [user, loading, login, verifyLoginOTP, acceptSession, googleLogin, resendLoginOTP, register, logout, getCurrentUser]);
+  }), [user, loading, login, verifyLoginOTP, acceptSession, googleLogin, resendLoginOTP, register, verifyRegistration, resendRegistrationOTP, logout, getCurrentUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

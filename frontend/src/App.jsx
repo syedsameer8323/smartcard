@@ -4,6 +4,7 @@ import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
 import ForgotPassword from "./pages/ForgotPassword.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
+import VerifyEmail from "./pages/VerifyEmail.jsx";
 import VerifyOTP from "./pages/VerifyOTP.jsx";
 import { ProtectedRoute, GuestRoute } from "./routes/ProtectedRoute.jsx";
 import CustomerLayout from "./components/CustomerLayout.jsx";
@@ -71,6 +72,7 @@ export default function App() {
         <Route path="/delivery/login" element={<DeliveryLogin />} />
         <Route path="/delivery/apply" element={<DeliveryApply />} />
         <Route path="/verify-otp" element={<VerifyOTP />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />

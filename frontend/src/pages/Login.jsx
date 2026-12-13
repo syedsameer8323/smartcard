@@ -4,13 +4,11 @@ import AuthLayout from "../components/AuthLayout.jsx";
 import TextField from "../components/TextField.jsx";
 import PasswordInput from "../components/PasswordInput.jsx";
 import Spinner from "../components/Spinner.jsx";
-import GoogleButton from "../components/GoogleButton.jsx";
+import GoogleSignIn from "../components/GoogleSignIn.jsx";
 import RecaptchaV2 from "../components/RecaptchaV2.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
-import { useToast } from "../components/Toast.jsx";
 import { parseApiError } from "../services/api.js";
 import { validateLogin } from "../utils/validation.js";
-import { ROLE_HOME } from "../routes/ProtectedRoute.jsx";
 
 export default function Login() {
   const [form, setForm] = useState({ email: "", password: "", remember: false });
@@ -19,8 +17,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [captchaToken, setCaptchaToken] = useState(null);
   const captchaRef = useRef(null);
-  const { login, googleLogin } = useAuth();
-  const toast = useToast();
+  const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const notice = location.state?.message;
@@ -75,17 +72,6 @@ export default function Login() {
     }
   };
 
-  const onGoogle = async (credential) => {
-    setFormError("");
-    try {
-      const { user, created } = await googleLogin({ credential, remember: true });
-      toast.success(created ? `Welcome to SmartCart, ${user.name.split(" ")[0]}!` : `Welcome back, ${user.name.split(" ")[0]}!`);
-      navigate(location.state?.from?.pathname || ROLE_HOME[user.role], { replace: true });
-    } catch (error) {
-      setFormError(parseApiError(error).message);
-    }
-  };
-
   return (
     <AuthLayout
       title="Welcome Back"
@@ -115,7 +101,7 @@ export default function Login() {
       </form>
 
       <div className="auth-divider"><span>or</span></div>
-      <GoogleButton onCredential={onGoogle} onError={setFormError} />
+      <GoogleSignIn redirectTo={location.state?.from?.pathname} onError={setFormError} />
     </AuthLayout>
   );
 }

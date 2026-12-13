@@ -6,6 +6,7 @@ from rest_framework.test import APITestCase
 from catalog.models import Product
 
 from .models import Role, SellerProfile, SellerStatus, User
+from .testing import register_and_verify
 
 PASSWORD = "Pass!word123"
 
@@ -60,7 +61,7 @@ class SellerApprovalTests(APITestCase):
     def test_registering_as_seller_creates_pending_profile(self):
         body = {"name": "New Shop", "email": "new@x.com", "password": "Str0ng!Pass#99",
                 "confirm_password": "Str0ng!Pass#99", "role": "seller"}
-        r = self.client.post("/api/auth/register/", body, format="json")
+        r = register_and_verify(self.client, body)
         self.assertEqual(r.status_code, 201)
         self.assertEqual(r.data["user"]["seller_status"], "pending")
         self.assertEqual(User.objects.get(email="new@x.com").seller_profile.status, SellerStatus.PENDING)
@@ -68,7 +69,7 @@ class SellerApprovalTests(APITestCase):
     def test_registering_as_customer_has_no_seller_status(self):
         body = {"name": "Buyer", "email": "buyer@x.com", "password": "Str0ng!Pass#99",
                 "confirm_password": "Str0ng!Pass#99", "role": "customer"}
-        r = self.client.post("/api/auth/register/", body, format="json")
+        r = register_and_verify(self.client, body)
         self.assertEqual(r.status_code, 201)
         self.assertIsNone(r.data["user"]["seller_status"])
 

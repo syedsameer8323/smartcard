@@ -98,7 +98,9 @@ export function parseApiError(error) {
 export const authApi = {
   register: (payload) => api.post("/auth/register/", payload),
   login: (payload) => api.post("/auth/login/", payload),
-  googleLogin: (credential) => api.post("/auth/google/", { credential }),
+  verifyRegistration: (payload) => api.post("/auth/register/verify/", payload),
+  resendRegistrationOTP: (payload) => api.post("/auth/register/resend/", payload),
+  googleLogin: (credential, intent) => api.post("/auth/google/", intent ? { credential, intent } : { credential }),
   verifyLoginOTP: (payload) => api.post("/auth/login/verify-otp/", payload),
   resendLoginOTP: (payload) => api.post("/auth/login/resend-otp/", payload),
   logout: (refresh) => api.post("/auth/logout/", { refresh }),

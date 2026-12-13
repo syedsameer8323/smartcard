@@ -13,6 +13,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import update_last_login
 from django.contrib.auth.tokens import default_token_generator
 from django.core.mail import send_mail
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
 from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
@@ -36,7 +37,7 @@ from .trusted import forget_devices, issue_device_token, valid_device
 from .deletion import REASONS, delete_account, deletion_blockers, removal_summary
 from .audit import client_ip
 from .captcha import verify_recaptcha
-from .models import LoginOTPChallenge, Role, User, UserActivity
+from .models import LoginOTPChallenge, PendingRegistration, Role, SellerProfile, SellerStatus, User, UserActivity
 from .serializers import (
     ForgotPasswordSerializer,
     LoginSerializer,
@@ -156,7 +157,36 @@ def captcha_error_response(request):
     return Response({"message": message}, status=status.HTTP_400_BAD_REQUEST)
 
 
+def _new_code():
+    return f"{secrets.randbelow(10 ** OTP_LENGTH):0{OTP_LENGTH}d}"
+
+
+def send_registration_otp_email(name, email, code):
+    subject = "Verify your email to create your SmartCart account"
+    message = (
+        f"Hi {name},\n\n"
+        f"Your SmartCart email verification code is: {code}\n\n"
+        f"This code expires in {OTP_LIFETIME_MINUTES} minutes and can be used only once. "
+        "Your account is created only after you enter it. Do not share it with anyone.\n\n"
+        "If you did not try to sign up, you can ignore this email and no account will be created.\n\n"
+        "— SmartCart"
+    )
+    send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [email], fail_silently=False)
+
+
+def _create_user_from_pending(pending):
+    """Create the real account from a verified sign-up (the password was already hashed when the code was sent)."""
+    with transaction.atomic():
+        user = User(email=pending.email.strip().lower(), name=pending.name, role=pending.role, password=pending.password_hash)
+        user.save()
+        if user.role == Role.SELLER:
+            SellerProfile.objects.create(user=user, store_name=user.name, status=SellerStatus.PENDING)
+    return user
+
+
 class RegisterView(PublicThrottledView):
+    """Step 1 of sign-up: validate the form and email a code. No account exists until the code is verified."""
+
     throttle_scope = "register"
 
     def post(self, request):
@@ -166,17 +196,164 @@ class RegisterView(PublicThrottledView):
 
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        user = serializer.save()
+        data = serializer.validated_data
+
+        now = timezone.now()
+        PendingRegistration.objects.filter(expires_at__lte=now).delete()
+        # Signing up again with the same email replaces the earlier unverified attempt.
+        PendingRegistration.objects.filter(email__iexact=data["email"]).delete()
+
+        code = _new_code()
+        pending = PendingRegistration.objects.create(
+            email=data["email"],
+            name=data["name"].strip(),
+            role=data["role"],
+            password_hash=make_password(data["password"]),
+            code_hash=make_password(code),
+            expires_at=now + timedelta(minutes=OTP_LIFETIME_MINUTES),
+            last_sent_at=now,
+        )
+        try:
+            send_registration_otp_email(pending.name, pending.email, code)
+        except Exception:
+            logger.exception("Could not send SmartCart sign-up verification code to %s", _mask_email(pending.email))
+            pending.delete()
+            return Response(
+                {"message": "We could not send a verification code. Please try again shortly."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(
+            {
+                "message": "Verification code sent to your email. Enter it to finish creating your account.",
+                "verification_required": True,
+                "challenge_id": str(pending.challenge_id),
+                "email_hint": _mask_email(pending.email),
+                "expires_in": OTP_LIFETIME_MINUTES * 60,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
+class VerifyRegistrationView(PublicThrottledView):
+    """Step 2 of sign-up: the right code creates the account. The person then signs in as usual."""
+
+    throttle_scope = "register_verify"
+
+    def post(self, request):
+        serializer = OTPVerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        pending = PendingRegistration.objects.filter(challenge_id=data["challenge_id"]).first()
+        if pending is None:
+            return Response(
+                {"message": "This verification request is invalid or has expired. Sign up again."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if pending.expires_at <= timezone.now():
+            pending.delete()
+            return Response(
+                {"message": "Your code has expired. Request a new code or sign up again."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if pending.attempts >= OTP_MAX_ATTEMPTS:
+            pending.delete()
+            return Response(
+                {"message": "Too many incorrect codes. Sign up again to request a new code."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        if not check_password(data["code"], pending.code_hash):
+            pending.attempts += 1
+            remaining = max(0, OTP_MAX_ATTEMPTS - pending.attempts)
+            if remaining == 0:
+                pending.delete()
+                return Response(
+                    {"message": "Too many incorrect codes. Sign up again to request a new code.", "attempts_remaining": 0},
+                    status=status.HTTP_429_TOO_MANY_REQUESTS,
+                )
+            pending.save(update_fields=["attempts"])
+            return Response(
+                {"message": "The verification code is incorrect.", "attempts_remaining": remaining},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if User.objects.filter(email__iexact=pending.email).exists():
+            pending.delete()
+            return Response({"message": "An account with this email already exists."}, status=status.HTTP_409_CONFLICT)
+        try:
+            user = _create_user_from_pending(pending)
+        except IntegrityError:
+            pending.delete()
+            return Response({"message": "An account with this email already exists."}, status=status.HTTP_409_CONFLICT)
+        pending.delete()
+
         send_account_email(user)
         record_activity(user, UserActivity.Kind.ACCOUNT, "register", f"Created your {user.get_role_display().lower()} account", request)
         if user.role == Role.SELLER:
             _notify_admins_safely("New seller application", f"{user.name} ({user.email}) applied to sell on SmartCart.", "/admin/sellers")
         return Response(
             {
-                "message": "Account created successfully. Check your inbox for a welcome email.",
+                "message": "Email verified and account created successfully. You can now sign in.",
                 "user": UserSerializer(user).data,
             },
             status=status.HTTP_201_CREATED,
+        )
+
+
+class ResendRegistrationOTPView(PublicThrottledView):
+    throttle_scope = "register_resend"
+
+    def post(self, request):
+        serializer = OTPResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        pending = PendingRegistration.objects.filter(challenge_id=serializer.validated_data["challenge_id"]).first()
+        if pending is None:
+            return Response(
+                {"message": "This verification request is invalid or has expired. Sign up again."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        now = timezone.now()
+        if pending.expires_at <= now:
+            pending.delete()
+            return Response(
+                {"message": "This verification request has expired. Sign up again."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        seconds_since_send = (now - pending.last_sent_at).total_seconds()
+        if seconds_since_send < OTP_RESEND_COOLDOWN_SECONDS:
+            wait = int(OTP_RESEND_COOLDOWN_SECONDS - seconds_since_send)
+            return Response(
+                {"message": f"Please wait {wait} seconds before requesting another code.", "retry_after": wait},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        if pending.resend_count >= OTP_MAX_RESENDS:
+            pending.delete()
+            return Response(
+                {"message": "You have requested too many codes. Sign up again later."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        code = _new_code()
+        pending.code_hash = make_password(code)
+        pending.created_at = now
+        pending.expires_at = now + timedelta(minutes=OTP_LIFETIME_MINUTES)
+        pending.last_sent_at = now
+        pending.attempts = 0
+        pending.resend_count += 1
+        pending.save(update_fields=["code_hash", "created_at", "expires_at", "last_sent_at", "attempts", "resend_count"])
+        try:
+            send_registration_otp_email(pending.name, pending.email, code)
+        except Exception:
+            logger.exception("Could not resend SmartCart sign-up verification code to %s", _mask_email(pending.email))
+            pending.delete()
+            return Response(
+                {"message": "We could not send a new code. Please sign up again shortly."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        return Response(
+            {"message": "A new verification code has been sent.", "expires_in": OTP_LIFETIME_MINUTES * 60},
+            status=status.HTTP_200_OK,
         )
 
 
@@ -395,8 +572,16 @@ def verify_google_id_token(credential):
     return claims
 
 
+GOOGLE_SIGNUP_ROLES = (Role.CUSTOMER.value, Role.SELLER.value)
+
+
 class GoogleLoginView(PublicThrottledView):
-    """'Continue with Google'. Google has already verified the email, so no OTP step is needed."""
+    """'Continue with Google'. Google has already verified the email, so no OTP step is needed.
+
+    An existing account always signs in with the role it already has. For an email with no account yet the client
+    must say what to create (`intent`: "customer" or "seller"); without a valid intent nothing is created and the
+    response is `needs_role`, so the app can ask the person once whether they want to shop or sell.
+    """
 
     throttle_scope = "google_login"
 
@@ -416,28 +601,47 @@ class GoogleLoginView(PublicThrottledView):
             )
 
         email = claims["email"].strip().lower()
+        name = (claims.get("name") or email.split("@")[0])[:150]
         user = User.objects.filter(email__iexact=email).first()
         created = False
 
         if user is None:
-            name = (claims.get("name") or email.split("@")[0])[:150]
-            # No password is ever set: the account is Google-only until the user uses "Forgot password".
-            user = User.objects.create_user(email=email, password=None, name=name, role=Role.CUSTOMER)
-            created = True
-        elif not user.is_active:
-            return Response(
-                {"message": "This account has been deactivated. Please contact support."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        elif user.role == Role.ADMIN:
-            return Response(
-                {"message": "Administrator accounts must sign in with email, password and verification code."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+            intent = request.data.get("intent")
+            # Only the two public roles are ever accepted, exactly as written (never admin or delivery).
+            if not isinstance(intent, str) or intent not in GOOGLE_SIGNUP_ROLES:
+                return Response(
+                    {"message": "Choose whether you want to shop or sell.", "needs_role": True, "name": name, "email": email},
+                    status=status.HTTP_200_OK,
+                )
+            try:
+                with transaction.atomic():
+                    # No password is ever set: the account is Google-only until the user uses "Forgot password".
+                    user = User.objects.create_user(email=email, password=None, name=name, role=intent)
+                    if user.role == Role.SELLER:
+                        SellerProfile.objects.create(user=user, store_name=user.name, status=SellerStatus.PENDING)
+                created = True
+            except IntegrityError:
+                # Someone created this account a moment ago (double click): sign in to it instead.
+                user = User.objects.filter(email__iexact=email).first()
+                if user is None:
+                    raise
+        if not created:
+            if not user.is_active:
+                return Response(
+                    {"message": "This account has been deactivated. Please contact support."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            if user.role == Role.ADMIN:
+                return Response(
+                    {"message": "Administrator accounts must sign in with email, password and verification code."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
         if created:
             send_account_email(user)
-            record_activity(user, UserActivity.Kind.ACCOUNT, "register", "Created your account with Google", request)
+            record_activity(user, UserActivity.Kind.ACCOUNT, "register", f"Created your {user.get_role_display().lower()} account with Google", request)
+            if user.role == Role.SELLER:
+                _notify_admins_safely("New seller application", f"{user.name} ({user.email}) applied to sell on SmartCart.", "/admin/sellers")
         payload = issue_tokens(user)
         record_activity(user, UserActivity.Kind.SECURITY, "login", "Signed in with Google", request)
         return Response({"message": "Login successful.", "created": created, **payload}, status=status.HTTP_200_OK)

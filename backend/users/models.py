@@ -92,6 +92,31 @@ class LoginOTPChallenge(models.Model):
         return f"Login OTP for {self.user.email}"
 
 
+class PendingRegistration(models.Model):
+    """A sign-up waiting for its emailed code. No User exists until the email is verified.
+
+    Holds only a hash of the password and a hash of the code. Expired rows are purged on the next sign-up.
+    """
+
+    challenge_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
+    email = models.EmailField(db_index=True)
+    name = models.CharField(max_length=150)
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.CUSTOMER)
+    password_hash = models.CharField(max_length=128)
+    code_hash = models.CharField(max_length=128)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(db_index=True)
+    last_sent_at = models.DateTimeField(default=timezone.now)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    resend_count = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Pending sign-up for {self.email}"
+
+
 class SellerStatus(models.TextChoices):
     PENDING = "pending", "Pending approval"
     APPROVED = "approved", "Approved"

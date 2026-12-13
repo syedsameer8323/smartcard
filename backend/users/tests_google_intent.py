@@ -45,7 +45,7 @@ class GoogleRoleTests(APITestCase):
         self.assertIn("access", r.data)
 
     def test_privileged_or_junk_intents_are_never_accepted(self):
-        for bad in ("admin", "delivery", "", None, 5, "SELLER "):
+        for bad in ("admin", "delivery", "", None, 5, "SELLER ", ["seller"], {"role": "seller"}, True):
             with verified():
                 r = self.client.post(URL, {"credential": "tok", "intent": bad}, format="json")
             self.assertTrue(r.data.get("needs_role"), bad)
@@ -72,3 +72,19 @@ class GoogleRoleTests(APITestCase):
         with verified("a@x.com"):
             r = self.client.post(URL, {"credential": "tok", "intent": "customer"}, format="json")
         self.assertEqual(r.status_code, 403)
+
+    def test_new_seller_via_google_alerts_admins_and_has_no_password(self):
+        from shop.models import CustomerNotification
+        admin = User.objects.create_user("boss@x.com", None, name="Boss", role=Role.ADMIN)
+        with verified():
+            self.client.post(URL, {"credential": "tok", "intent": "seller"}, format="json")
+        self.assertTrue(CustomerNotification.objects.filter(user=admin, title="New seller application").exists())
+        self.assertFalse(User.objects.get(email="new@x.com").has_usable_password())
+
+    def test_a_second_google_sign_in_does_not_create_a_second_account(self):
+        with verified():
+            self.client.post(URL, {"credential": "tok", "intent": "seller"}, format="json")
+            again = self.client.post(URL, {"credential": "tok"}, format="json")  # no intent needed once the account exists
+        self.assertEqual(User.objects.filter(email="new@x.com").count(), 1)
+        self.assertFalse(again.data["created"])
+        self.assertEqual(again.data["user"]["role"], "seller")
