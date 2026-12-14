@@ -28,12 +28,13 @@ class ReturnSerializer(serializers.ModelSerializer):
     seller_name = serializers.SerializerMethodField()
     payout = serializers.SerializerMethodField()
     needs_payout = serializers.SerializerMethodField()
+    pickup = serializers.SerializerMethodField()
 
     class Meta:
         model = ReturnRequest
         fields = ("id", "kind", "kind_label", "reason", "reason_label", "note", "status", "status_label", "seller_note",
                   "refund_amount", "refund_reference", "created_at", "updated_at", "item", "order_id", "order_code",
-                  "customer_name", "seller_name", "payout_method", "payout", "needs_payout")
+                  "customer_name", "seller_name", "payout_method", "payout", "needs_payout", "pickup")
         read_only_fields = fields
 
     def get_item(self, obj):
@@ -49,6 +50,11 @@ class ReturnSerializer(serializers.ModelSerializer):
         return (obj.kind == "refund" and obj.order_item.order.payment_method == "cod" and not obj.payout_details
                 and obj.status in ("requested", "approved", "completed"))
 
+    def get_pickup(self, obj):
+        """Where the item is on its way back. The pickup code is shown to the customer only: it proves the handover."""
+        from delivery.reverse import pickup_summary
+        return pickup_summary(obj, with_code=self.context.get("viewer") == "customer")
+
     def get_seller_name(self, obj):
         s = obj.order_item.seller
         return s.name if s else ""
@@ -61,7 +67,7 @@ class SmallPage(PageNumberPagination):
 
 
 def _qs():
-    return ReturnRequest.objects.select_related("order_item__order", "order_item__seller", "user")
+    return ReturnRequest.objects.select_related("order_item__order", "order_item__seller", "user", "pickup", "pickup__partner__user")
 
 
 class CustomerReturnPayoutView(APIView):
@@ -82,7 +88,7 @@ class CustomerReturnPayoutView(APIView):
         except ValueError as exc:
             raise BusinessError(str(exc))
         set_payout_details(rr, method, details)
-        return Response({"message": "Thanks. We'll send your refund to this account.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data})
+        return Response({"message": "Thanks. We'll send your refund to this account.", "return": ReturnSerializer(_qs().get(pk=rr.pk), context={"viewer": "customer"}).data})
 
 
 class CustomerReturnCreateView(APIView):
@@ -91,13 +97,16 @@ class CustomerReturnCreateView(APIView):
     def post(self, request, item_id):
         rr = returns.create_request(request.user, item_id, request.data.get("kind"), request.data.get("reason"), request.data.get("note"))
         record_activity(request.user, UserActivity.Kind.ORDER, "return.requested", f"Asked for a {rr.get_kind_display().lower()}: {rr.order_item.name}", request)
-        return Response({"message": "Request sent to the seller.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data}, status=201)
+        return Response({"message": "Request sent to the seller.", "return": ReturnSerializer(_qs().get(pk=rr.pk), context={"viewer": "customer"}).data}, status=201)
 
 
 class CustomerReturnListView(ListAPIView):
     permission_classes = [IsCustomer]
     serializer_class = ReturnSerializer
     pagination_class = SmallPage
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "viewer": "customer"}
 
     def get_queryset(self):
         return _qs().filter(user=self.request.user)
@@ -108,7 +117,7 @@ class CustomerReturnCancelView(APIView):
 
     def post(self, request, pk):
         rr = returns.cancel_request(request.user, pk)
-        return Response({"message": "Request cancelled.", "return": ReturnSerializer(_qs().get(pk=rr.pk)).data})
+        return Response({"message": "Request cancelled.", "return": ReturnSerializer(_qs().get(pk=rr.pk), context={"viewer": "customer"}).data})
 
 
 class SellerReturnListView(ListAPIView):

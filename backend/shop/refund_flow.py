@@ -22,14 +22,51 @@ BACKOFF = (timedelta(minutes=2), timedelta(minutes=10), timedelta(hours=1), time
 STUCK_AFTER = timedelta(minutes=10)   # a refund "sending" this long means the server stopped mid-request
 
 
+def approval_required():
+    """True when refunds to online payments must be approved by an admin before they go to Razorpay."""
+    from adminpanel.models import PlatformSetting
+    return PlatformSetting.load().online_refunds_need_approval
+
+
+def refund_what(refund):
+    """Plain-language list of what a refund is for, e.g. 'Red Shoes x1, Cap x2'."""
+    return ", ".join(f"{i.name} x{i.quantity}" for i in refund.items.all()) or "the whole order"
+
+
 def queue_refund(order, amount, *, kind, items=(), return_request=None, payment_id=""):
-    """Record that `amount` must go back to the customer, and try to send it as soon as the transaction commits."""
+    """Record that `amount` must go back to the customer.
+
+    By default the refund then WAITS for an admin to approve it (like a cash-on-delivery refund waits to be paid).
+    With approval switched off in Settings it is sent to Razorpay as soon as the transaction commits.
+    """
+    # A payment that arrived for an already-cancelled order is always sent back automatically: the customer owes nothing.
+    wait = kind != Refund.Kind.LATE_PAYMENT and approval_required()
     refund = Refund.objects.create(order=order, kind=kind, amount=Decimal(amount), payment_id=payment_id or (order.payment_reference or ""),
-                                   return_request=return_request)
+                                   return_request=return_request, status=Refund.Status.AWAITING_ADMIN if wait else Refund.Status.QUEUED)
     if items:
         refund.items.set(items)
-    transaction.on_commit(lambda pk=refund.pk: process_refund(pk))
+    if wait:
+        notify_admins_safely("info", "Online refund to approve",
+                             f"Refund ₹{refund.amount} for order {order.code} ({refund_what(refund)}) is waiting for your approval.", "/admin/payments")
+    else:
+        transaction.on_commit(lambda pk=refund.pk: process_refund(pk))
     return refund
+
+
+def approve_refund(refund_id, admin):
+    """Admin approves a waiting online refund and it is sent to Razorpay now."""
+    with transaction.atomic():
+        refund = Refund.objects.select_for_update().get(pk=refund_id)
+        if refund.status != Refund.Status.AWAITING_ADMIN:
+            raise ValueError("This refund is not waiting for approval.")
+        refund.status, refund.approved_by, refund.approved_at = Refund.Status.QUEUED, admin, timezone.now()
+        refund.next_attempt_at = timezone.now()
+        refund.save(update_fields=["status", "approved_by", "approved_at", "next_attempt_at", "updated_at"])
+    try:
+        notify(refund.order.user, "order", "Your refund was approved", f"₹{refund.amount} for order {refund.order.code} is on its way to your original payment method.", "/orders")
+    except Exception:  # noqa: BLE001
+        logger.exception("Could not tell the customer about refund %s", refund.pk)
+    return process_refund(refund_id) or Refund.objects.get(pk=refund_id)
 
 
 def _claim(refund_id, *, allow_stuck=True):
@@ -229,6 +266,9 @@ def mark_done_manually(refund_id, reference):
         if refund.status == Refund.Status.AWAITING_DETAILS:
             raise ValueError("The customer hasn't said where to send the money yet.")
         refund = _sent_locked(refund, f"manual:{reference}"[:120])
+        if refund.method != "manual" and not refund.approved_at:
+            refund.approved_at = timezone.now()
+            refund.save(update_fields=["approved_at"])
         if refund.method == "manual":
             where = "your UPI ID" if refund.payout_method == "upi" else "your bank account"
             notify(refund.order.user, "return", "Your refund has been sent", f"₹{refund.amount} was sent to {where}. Reference: {reference}.", "/returns")

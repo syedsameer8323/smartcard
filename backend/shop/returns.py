@@ -30,7 +30,7 @@ ACTIONS = {
     "complete": (("received",), "completed"),
 }
 CUSTOMER_MESSAGES = {
-    "approved": ("Return approved", "Your {kind} request for {name} was approved."),
+    "approved": ("Return approved", "Your {kind} request for {name} was approved. We'll arrange to collect the item from you."),
     "rejected": ("Return not approved", "Your {kind} request for {name} was declined."),
     "received": ("Item received", "The seller received {name}. We're processing your {kind}."),
     "completed": ("Return completed", "Your {kind} for {name} is complete."),
@@ -118,6 +118,11 @@ def apply_action(rr_id, action, note="", *, seller=None):
     note = str(note or "").strip()[:500]
     if action == "reject" and not note:
         raise BusinessError("Please tell the customer why it was declined.")
+    if action == "received":
+        from delivery.reverse import blocks_receipt
+        why = blocks_receipt(rr)
+        if why:
+            raise BusinessError(why)
 
     item = rr.order_item
     if action == "complete" and rr.kind == "refund":
@@ -144,10 +149,14 @@ def apply_action(rr_id, action, note="", *, seller=None):
     message = text.format(kind=kind_label, name=item.name)
     if new_status == "completed" and rr.kind == "refund":
         if rr.refund_reference != "manual":
-            message += " Your refund was started."
+            message += " Your refund is being reviewed and will go to your original payment method."
         elif rr.payout_details:
             message += f" SmartCart will send your ₹{rr.refund_amount} refund to the account you gave, usually within 3 working days."
         else:
             message += f" Add your UPI ID or bank details under Returns so SmartCart can send your ₹{rr.refund_amount} refund."
     notify(rr.user, "return", title, message, "/returns")
+    if action == "approve":
+        # Reverse logistics: someone has to collect the item from the customer and bring it back to the seller.
+        from delivery.reverse import create_pickup
+        create_pickup(rr)
     return rr

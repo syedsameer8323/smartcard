@@ -110,6 +110,8 @@ class StockAlertAndNotificationTests(APITestCase):
 
 class ReturnTests(APITestCase):
     def setUp(self):
+        from adminpanel.models import PlatformSetting
+        PlatformSetting.objects.update_or_create(pk=1, defaults={"online_refunds_need_approval": False})  # these tests are about sending to the gateway
         make_users(self)
         self.p = Product.objects.create(seller=self.seller, name="Lamp", price="10.00", stock=5)
         order = Order.objects.create(user=self.cust, shipping_name="A", phone="1", address="x", city="c", postal_code="500001",
@@ -126,6 +128,9 @@ class ReturnTests(APITestCase):
         self.client.force_authenticate(self.seller)
         self.assertEqual(self.client.post(f"/api/seller/returns/{rid}/complete/").status_code, 422)  # can't skip steps
         self.assertEqual(self.client.post(f"/api/seller/returns/{rid}/approve/").status_code, 200)
+        self.assertEqual(self.client.post(f"/api/seller/returns/{rid}/received/").status_code, 422)  # the item has not come back yet
+        from delivery.models import ReturnPickup
+        ReturnPickup.objects.filter(return_request_id=rid).update(status="delivered")              # the rider brought it to the seller
         self.assertEqual(self.client.post(f"/api/seller/returns/{rid}/received/").status_code, 200)
         r = self.client.post(f"/api/seller/returns/{rid}/complete/")
         self.assertEqual(r.data["return"]["status"], "completed")
@@ -142,8 +147,10 @@ class ReturnTests(APITestCase):
         self.client.force_authenticate(self.cust)
         rid = self.client.post(self.url, {"kind": "refund", "reason": "defective"}, format="json").data["return"]["id"]
         self.client.force_authenticate(self.seller)
-        for step in ("approve", "received"):
-            self.client.post(f"/api/seller/returns/{rid}/{step}/")
+        self.client.post(f"/api/seller/returns/{rid}/approve/")
+        from delivery.models import ReturnPickup
+        ReturnPickup.objects.filter(return_request_id=rid).update(status="delivered")
+        self.client.post(f"/api/seller/returns/{rid}/received/")
         with mock.patch("shop.refund_flow.start_refund", return_value="rfnd_1") as refund, self.captureOnCommitCallbacks(execute=True):
             r = self.client.post(f"/api/seller/returns/{rid}/complete/")
         self.assertEqual(r.data["return"]["refund_reference"], "queued")      # answered at once; the gateway call follows the commit

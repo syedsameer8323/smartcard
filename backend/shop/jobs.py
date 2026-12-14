@@ -89,8 +89,8 @@ def send_refunds():
 
 
 def failed_deliveries():
-    from delivery import services
-    return services.escalate_failed_deliveries()
+    from delivery import reverse, services
+    return {**services.escalate_failed_deliveries(), **{"pickups_closed": reverse.close_stale_failed_pickups()["closed"]}}
 
 
 def finalize_courier_claims():

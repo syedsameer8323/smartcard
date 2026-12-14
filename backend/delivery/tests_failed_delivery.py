@@ -90,6 +90,11 @@ class FailedAttemptTests(OutForDelivery):
 
 
 class ReturnToSellerTests(OutForDelivery):
+    def setUp(self):
+        super().setUp()
+        from adminpanel.models import PlatformSetting
+        PlatformSetting.objects.update_or_create(pk=1, defaults={"online_refunds_need_approval": False})  # these tests are about the gateway call
+
     def test_a_cod_parcel_goes_back_stock_returns_and_nothing_is_charged(self):
         order, item, s = self.out()
         stock_before = item.product.stock
@@ -171,7 +176,10 @@ class CodRefundTests(OutForDelivery):
         if with_details:
             rr.payout_method, rr.payout_details = with_details
             rr.save()
+        from delivery.models import ReturnPickup
         for action in ("approve", "received", "complete"):
+            if action == "received":
+                ReturnPickup.objects.filter(return_request=rr).update(status="delivered")   # the rider brought the item back
             returns.apply_action(rr.id, action, seller=self.seller)
         rr.refresh_from_db()
         return order, rr

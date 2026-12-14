@@ -17,6 +17,8 @@ REFUND = "shop.refund_flow.start_refund"
 
 class CancellationBase(APITestCase):
     def setUp(self):
+        from adminpanel.models import PlatformSetting
+        PlatformSetting.objects.update_or_create(pk=1, defaults={"online_refunds_need_approval": False})  # these tests are about sending to the gateway
         self.seller = User.objects.create_user("s@x.com", "Pass!word123", name="Seller", role=Role.SELLER)
         self.cust = User.objects.create_user("c@x.com", "Pass!word123", name="Cust", role=Role.CUSTOMER)
         self.other = User.objects.create_user("o@x.com", "Pass!word123", name="Other", role=Role.CUSTOMER)

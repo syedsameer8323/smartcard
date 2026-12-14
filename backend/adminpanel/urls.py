@@ -54,6 +54,7 @@ urlpatterns = [
     # payments health, refunds that need a person
     path("admin/payments/health/", payments_views.PaymentsHealthView.as_view()),
     path("admin/payments/refunds/", payments_views.RefundListView.as_view()),
+    path("admin/payments/refunds/<int:pk>/approve/", payments_views.RefundApproveView.as_view()),
     path("admin/payments/refunds/<int:pk>/retry/", payments_views.RefundRetryView.as_view()),
     path("admin/payments/refunds/<int:pk>/mark-done/", payments_views.RefundMarkDoneView.as_view()),
     # staff

@@ -114,6 +114,11 @@ class ProductAndCategoryTests(Base):
 
 
 class OrderTests(Base):
+    def setUp(self):
+        super().setUp()
+        from adminpanel.models import PlatformSetting
+        PlatformSetting.objects.update_or_create(pk=1, defaults={"online_refunds_need_approval": False})  # the cancel tests check the gateway call
+
     def test_list_search_and_detail(self):
         order, _ = make_order(self.customer, self.seller, self.product)
         self.login(self.admin)

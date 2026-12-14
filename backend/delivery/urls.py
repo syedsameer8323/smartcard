@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import partner_views, views
+from . import partner_views, reverse_views, views
 
 urlpatterns = [
     # customer / public
@@ -35,6 +35,20 @@ urlpatterns = [
     path("admin/delivery/shipments/<int:pk>/return/", views.AdminReturnView.as_view()),
     path("admin/delivery/shipments/<int:pk>/return-received/", views.AdminReturnReceivedView.as_view()),
     path("seller/shipments/<int:pk>/return-received/", views.SellerReturnReceivedView.as_view()),
+    # return pickups (reverse logistics)
+    path("delivery/pickups/", reverse_views.PartnerPickupListView.as_view()),
+    path("delivery/pickups/<int:pk>/collect/", reverse_views.PartnerPickupCollectView.as_view()),
+    path("delivery/pickups/<int:pk>/deliver/", reverse_views.PartnerPickupDeliverView.as_view()),
+    path("delivery/pickups/<int:pk>/failed/", reverse_views.PartnerPickupFailedView.as_view()),
+    path("admin/delivery/pickups/", reverse_views.AdminPickupListView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/assign/", reverse_views.AdminPickupAssignView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/auto-assign/", reverse_views.AdminPickupAutoAssignView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/courier/", reverse_views.AdminPickupCourierView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/courier-delivered/", reverse_views.AdminPickupCourierDeliveredView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/courier-payment/", reverse_views.AdminPickupCourierPaymentView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/retry/", reverse_views.AdminPickupRetryView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/reset-code/", reverse_views.AdminPickupResetCodeView.as_view()),
+    path("admin/delivery/pickups/<int:pk>/cancel/", reverse_views.AdminPickupCancelView.as_view()),
     # seller
     path("seller/pickup/", views.SellerPickupView.as_view()),
     path("seller/shipments/", views.SellerShipmentListView.as_view()),

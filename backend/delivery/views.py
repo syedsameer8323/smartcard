@@ -44,6 +44,10 @@ def shipment_qs():
 def partner_money():
     """({partner_id: fees earned on parcels delivered}, {partner_id: payouts recorded}), SmartCart-paid fees only."""
     earned = {r["partner"]: r["t"] for r in Shipment.objects.filter(status="delivered", partner__isnull=False, managed_by="platform").values("partner").annotate(t=Sum("partner_fee"))}
+    # Return pickups (reverse logistics) are paid the same way as deliveries.
+    from .models import ReturnPickup
+    for r in ReturnPickup.objects.filter(status="delivered", partner__isnull=False, managed_by="platform").values("partner").annotate(t=Sum("partner_fee")):
+        earned[r["partner"]] = (earned.get(r["partner"]) or 0) + r["t"]
     paid = {r["partner"]: r["t"] for r in PartnerPayout.objects.values("partner").annotate(t=Sum("amount"))}
     return earned, paid
 
@@ -584,8 +588,14 @@ class AdminDeliveryEconomicsView(APIView):
         if days:
             returned = returned.filter(returned_at__gte=since)
         back = returned.aggregate(n=Count("id"), rider=Sum("partner_fee"), courier=Sum("courier_cost"))
+        from .models import ReturnPickup
+        pk = ReturnPickup.objects.filter(status="delivered")
+        if days:
+            pk = pk.filter(delivered_at__gte=since)
+        pk_agg = pk.aggregate(n=Count("id"), rider=Sum("partner_fee"), courier=Sum("courier_cost"))
+        pickup_cost = Decimal(pk_agg["rider"] or 0) + Decimal(pk_agg["courier"] or 0)   # collecting customer returns
         revenue = Decimal(items["commission"] or 0) + Decimal(agg["seller_fees"] or 0)
-        costs = Decimal(agg["partner_fees"] or 0) + Decimal(agg["courier_cost"] or 0) + Decimal(back["rider"] or 0) + Decimal(back["courier"] or 0)
+        costs = Decimal(agg["partner_fees"] or 0) + Decimal(agg["courier_cost"] or 0) + Decimal(back["rider"] or 0) + Decimal(back["courier"] or 0) + pickup_cost
         # Money SmartCart still has to pay out, or still has to get back.
         earned, paid = partner_money()
         owed_riders = sum((Decimal(v or 0) for v in earned.values()), Decimal(0)) - sum((Decimal(v or 0) for v in paid.values()), Decimal(0))
@@ -600,6 +610,7 @@ class AdminDeliveryEconomicsView(APIView):
             "revenue": money(revenue), "rider_fees": money(agg["partner_fees"]), "courier_costs": money(agg["courier_cost"]),
             "delivery_costs": money(costs), "net": money(revenue - costs),
             "returned_parcels": back["n"] or 0, "returned_cost": money(Decimal(back["rider"] or 0) + Decimal(back["courier"] or 0)),
+            "return_pickups": pk_agg["n"] or 0, "return_pickup_cost": money(pickup_cost),
             "per_parcel": {"revenue": per(revenue), "cost": per(costs), "net": per(revenue - costs)},
             "to_pay": {"riders": money(owed_riders), "couriers": money(courier_unpaid)},
             "cash_to_receive": {"from_riders": money(cash_riders), "from_couriers": money(cash_couriers), "total": money(Decimal(cash_riders or 0) + Decimal(cash_couriers or 0))},

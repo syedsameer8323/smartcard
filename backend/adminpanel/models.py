@@ -39,6 +39,9 @@ class PlatformSetting(models.Model):
     # Revenue model: a flat amount taken from the seller's earnings for each parcel SmartCart delivers
     # (on top of the commission). 0 means delivery is paid for by commission alone.
     seller_logistics_fee = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0.00"))
+    # Refunds to online payments wait for an admin to approve them (like cash-on-delivery refunds wait to be paid).
+    # Turn this off to send them to Razorpay automatically.
+    online_refunds_need_approval = models.BooleanField(default=True)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
 

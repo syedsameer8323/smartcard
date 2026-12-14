@@ -331,7 +331,7 @@ class CustomerOrderCancelView(APIView):
 
         message = "Order cancelled and stock restored."
         if refund_total > 0:
-            message = f"Order cancelled. A refund of ₹{refund_total:.2f} has been started to your original payment method."
+            message = f"Order cancelled. A refund of ₹{refund_total:.2f} has been requested. SmartCart approves it and sends it to your original payment method."
         return Response({"message": message, "order": OrderSerializer(order).data})
 
 

@@ -492,6 +492,8 @@ class Refund(models.Model):
         # Cash-on-delivery refunds are paid by SmartCart by hand (UPI or bank transfer), not through the gateway.
         AWAITING_DETAILS = "awaiting_details", "Waiting for the customer's UPI or bank details"
         TO_PAY = "to_pay", "Ready to pay"
+        # Online-payment refunds wait here until an admin approves them (see PlatformSetting.online_refunds_need_approval).
+        AWAITING_ADMIN = "awaiting_admin", "Waiting for admin approval"
 
     order = models.ForeignKey(Order, on_delete=models.PROTECT, related_name="refunds")
     kind = models.CharField(max_length=14, choices=Kind.choices)
@@ -504,6 +506,8 @@ class Refund(models.Model):
     payout_method = models.CharField(max_length=8, blank=True)  # manual refunds: "upi" or "bank"
     payout_details = models.CharField(max_length=200, blank=True)
     reminded_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    approved_at = models.DateTimeField(null=True, blank=True)
     attempts = models.PositiveSmallIntegerField(default=0)
     last_error = models.CharField(max_length=300, blank=True)
     next_attempt_at = models.DateTimeField(default=timezone.now, db_index=True)

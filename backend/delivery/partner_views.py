@@ -165,7 +165,10 @@ class PartnerStatsView(APIView):
                  "earnings": float(by_day.get(week_start.date() + timedelta(days=i), [0, 0])[1])} for i in range(7)]
         active = Shipment.objects.filter(partner=partner, status__in=(ShipmentStatus.ASSIGNED, ShipmentStatus.OUT_FOR_DELIVERY, ShipmentStatus.FAILED_ATTEMPT, ShipmentStatus.RETURNING)).count()
         from adminpanel.models import PlatformSetting
-        earned_all = totals(done)["earnings"]
+        from .models import ReturnPickup
+        pk_done = ReturnPickup.objects.filter(partner=partner, status="delivered", delivered_at__isnull=False)
+        pickup_fees = float(pk_done.aggregate(t=Sum("partner_fee"))["t"] or 0)
+        earned_all = totals(done)["earnings"] + pickup_fees
         paid = float(PartnerPayout.objects.filter(partner=partner).aggregate(t=Sum("amount"))["t"] or 0)
         return Response({
             "balance": {"earned": earned_all, "paid": paid, "owed": round(earned_all - paid, 2)},
@@ -176,7 +179,8 @@ class PartnerStatsView(APIView):
             "week": {**totals(done.filter(delivered_at__gte=week_start)), "cash": cash(week_start), "days": week},
             "month": {**totals(done.filter(delivered_at__gte=month_start)), "cash": cash(month_start)},
             "all_time": totals(done),
-            "active": active, "fee_per_delivery": float(PlatformSetting.load().delivery_partner_fee),
+            "return_pickups": {"count": pk_done.count(), "earnings": pickup_fees},
+            "active": active + ReturnPickup.objects.filter(partner=partner, status__in=("assigned", "in_transit", "failed_attempt")).count(), "fee_per_delivery": float(PlatformSetting.load().delivery_partner_fee),
         })
 
 
