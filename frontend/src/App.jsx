@@ -55,6 +55,7 @@ import Returns from "./pages/customer/Returns.jsx";
 import SellerReturns from "./pages/seller/Returns.jsx";
 import SellerEarnings from "./pages/seller/Earnings.jsx";
 import AdminReturns from "./pages/admin/Returns.jsx";
+import AdminReturnPickups from "./pages/admin/ReturnPickups.jsx";
 import Overview from "./pages/seller/Overview.jsx";
 import SellerProducts from "./pages/seller/Products.jsx";
 import SellerOrders from "./pages/seller/Orders.jsx";
@@ -131,6 +132,7 @@ export default function App() {
           <Route path="/admin/staff" element={<AdminStaff />} />
           <Route path="/admin/delivery" element={<AdminDelivery />} />
           <Route path="/admin/returns" element={<AdminReturns />} />
+          <Route path="/admin/return-pickups" element={<AdminReturnPickups />} />
           <Route path="/admin/reviews" element={<AdminReviews />} />
           <Route path="/admin/service-areas" element={<AdminServiceAreas />} />
           <Route path="/admin/analytics" element={<AdminAnalytics />} />

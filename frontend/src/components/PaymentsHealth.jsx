@@ -50,16 +50,36 @@ export default function PaymentsHealth({ isSuper }) {
             <thead><tr><th>Order</th><th>Amount</th><th>Status</th><th>When</th></tr></thead>
             <tbody>{d.recent_refunds.map((r) => (
               <tr key={r.id}>
-                <td><b>{r.order_code}</b><small className="muted block">{r.kind.replace("_", " ")}{r.method === "manual" ? " · cash on delivery" : ""}</small></td>
+                <td><b>{r.order_code}</b><small className="muted block">{r.kind.replace("_", " ")}{r.method === "manual" ? " · cash on delivery" : ""}</small>{r.items?.length > 0 && <small className="block">{r.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")}</small>}{r.approved_by && <small className="muted block">approved by {r.approved_by}</small>}</td>
                 <td>{money(r.amount)}</td>
-                <td>{{ processed: "Sent", queued: "Waiting to be sent", sending: "Sending", failed: "Failed, will retry", needs_attention: "Needs attention", to_pay: "Ready to pay", awaiting_details: "Waiting for customer's details" }[r.status] || r.status}
+                <td>{{ processed: "Sent", queued: "Waiting to be sent", sending: "Sending", failed: "Failed, will retry", needs_attention: "Needs attention", to_pay: "Ready to pay", awaiting_details: "Waiting for customer's details", awaiting_admin: "Waiting for your approval" }[r.status] || r.status}
                   {r.simulated && <small className="block" style={{ color: "var(--amber)" }}>Test mode: simulated, nothing was really sent</small>}
                   {r.last_error && r.status !== "processed" && <small className="muted block">{r.last_error}</small>}</td>
                 <td>{ago(r.created_at)}</td>
               </tr>
             ))}</tbody>
           </table>
-          <small className="muted">A refund is sent to Razorpay a moment after the cancellation, so "waiting" is usually 0. The refund amount on the page above counts every refund promised to customers.</small>
+          <small className="muted">The refund amount on the page above counts every refund promised to customers; this table shows what was actually sent.</small>
+        </div>
+      )}
+      {d.online_to_approve?.length > 0 && (
+        <div className="table-wrap" style={{ marginTop: ".75rem" }}>
+          <h4 style={{ margin: ".25rem 0" }}>Online refunds waiting for your approval</h4>
+          <table className="table">
+            <thead><tr><th>Order</th><th>What it is for</th><th>Amount</th><th /></tr></thead>
+            <tbody>{d.online_to_approve.map((r) => (
+              <tr key={r.id}>
+                <td><b>{r.order_code}</b><small className="muted block">{r.customer_name} · {r.payment_method.toUpperCase()}</small></td>
+                <td className="wrap">{r.items.length ? r.items.map((i) => <small key={i.id} className="block"><b>{i.name}</b> ×{i.quantity}{i.variant ? ` (${i.variant})` : ""}</small>) : <small className="block">Whole order</small>}<small className="muted block">{r.reason}</small></td>
+                <td><b>{money(r.amount)}</b></td>
+                <td className="right nowrap">{isSuper && <>
+                  <button className="btn btn-primary btn-sm" disabled={busy === r.id} onClick={() => act(r.id, () => adminApi.approveRefund(r.id), "Refund approved and sent to Razorpay.")}>Approve &amp; send</button>
+                  <button className="btn btn-ghost btn-sm" disabled={busy === r.id} onClick={() => done(r)}>I refunded it myself</button>
+                </>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <small className="muted">Online refunds do not go out by themselves. Approve to send the money back through Razorpay, or refund it yourself and record the reference. The customer is told either way.</small>
         </div>
       )}
       {d.cod_to_pay?.length > 0 && (

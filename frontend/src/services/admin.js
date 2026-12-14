@@ -41,6 +41,7 @@ export const adminApi = {
   setItemStatus: (id, itemId, body) => api.post(`/admin/orders/${id}/items/${itemId}/status/`, body),
   payments: (params) => api.get("/admin/payments/", { params }),
   paymentsHealth: () => api.get("/admin/payments/health/"),
+  approveRefund: (id) => api.post(`/admin/payments/refunds/${id}/approve/`),
   retryRefund: (id) => api.post(`/admin/payments/refunds/${id}/retry/`),
   markRefundDone: (id, reference) => api.post(`/admin/payments/refunds/${id}/mark-done/`, { reference }),
   // delivery
@@ -67,6 +68,8 @@ export const adminApi = {
     body.append("image", file);
     return api.post("/admin/delivery/upload-proof/", body, { timeout: 60000 });
   },
+  pickups: (params) => api.get("/admin/delivery/pickups/", { params }),
+  pickupAction: (id, action, body) => api.post(`/admin/delivery/pickups/${id}/${action}/`, body || {}),
   deliveryEconomics: (params) => api.get("/admin/delivery/economics/", { params }),
   // finance and reports
   finance: (params) => api.get("/admin/finance/", { params }),

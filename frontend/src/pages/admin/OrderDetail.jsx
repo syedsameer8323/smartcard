@@ -42,7 +42,7 @@ export default function OrderDetail() {
             <thead><tr><th>Item</th><th>Seller</th><th>Qty</th><th>Total</th><th>Status</th></tr></thead>
             <tbody>{order.items.map((i) => (
               <tr key={i.id}>
-                <td><b>{i.name}</b>{i.cancel_note && <span className="adm-sub">{i.cancelled_by}: {i.cancel_note}</span>}{Number(i.refund_amount) > 0 && <span className="adm-sub">{i.refund_reference === "queued" ? `Refund ${money(i.refund_amount)} is being sent` : String(i.refund_reference || "").startsWith("test_refund_sim") ? `Refunded ${money(i.refund_amount)} (test mode, simulated)` : `Refunded ${money(i.refund_amount)}`}</span>}</td>
+                <td><b>{i.name}</b>{i.cancel_note && <span className="adm-sub">{i.cancelled_by}: {i.cancel_note}</span>}{Number(i.refund_amount) > 0 && <span className="adm-sub">{i.refund_reference === "queued" ? `Refund ${money(i.refund_amount)} is waiting to be sent` : String(i.refund_reference || "").startsWith("test_refund_sim") ? `Refunded ${money(i.refund_amount)} (test mode, simulated)` : `Refunded ${money(i.refund_amount)}`}</span>}</td>
                 <td>{i.seller_name || "—"}</td><td>{i.quantity}</td><td>{money(i.line_total)}</td>
                 <td>{isSuper && i.status !== "cancelled"
                   ? <select className="ctl" value={i.status} disabled={busy} aria-label={`Status of ${i.name}`} onChange={(e) => run(() => adminApi.setItemStatus(order.id, i.id, { status: e.target.value }), "Status updated")}>{OVERRIDE.map((s) => <option key={s} value={s}>{s.replace(/_/g, " ")}</option>)}</select>

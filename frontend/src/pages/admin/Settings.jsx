@@ -17,6 +17,7 @@ export default function Settings() {
       local_delivery_km: String(res.data.local_delivery_km ?? 40),
       seller_logistics_fee: String(Number(res.data.seller_logistics_fee ?? 0)),
       auto_assign_partners: !!res.data.auto_assign_partners,
+      online_refunds_need_approval: res.data.online_refunds_need_approval !== false,
     });
   }, [res.data]);
 
@@ -51,6 +52,14 @@ export default function Settings() {
             Assign the nearest free rider automatically
           </label>
           <small className="muted">When a seller marks a parcel ready, SmartCart picks the nearest on-duty rider within range. If nobody is in range you are asked to book a courier. Leave it off to assign every parcel by hand.</small>
+        </div>
+
+        <div className="adm-field">
+          <label htmlFor="s-ref" style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
+            <input id="s-ref" type="checkbox" checked={form.online_refunds_need_approval} onChange={(e) => setForm({ ...form, online_refunds_need_approval: e.target.checked })} />
+            Online refunds wait for an admin to approve them
+          </label>
+          <small className="muted">When on, refunds for online payments appear under Payments for you to approve (or to refund yourself), just like cash-on-delivery refunds. When off, they go to Razorpay automatically.</small>
         </div>
 
         <h3 style={{ margin: "1.2rem 0 .2rem" }}>How delivery pays for itself</h3>

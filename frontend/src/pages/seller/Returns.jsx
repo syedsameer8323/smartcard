@@ -11,6 +11,8 @@ import "../../styles/phase3b.css";
 
 const TABS = [["open", "Open"], ["completed", "Completed"], ["rejected", "Declined"], ["", "All"]];
 const NEXT = { requested: [["approve", "Approve", "btn-primary"], ["reject", "Decline", "btn-outline"]], approved: [["received", "Mark item received", "btn-primary"]], received: [["complete", "Complete", "btn-primary"]] };
+/** An approved return whose item is still on its way back: nobody can confirm receipt yet. */
+const waitingForItem = (r) => r.status === "approved" && r.pickup && !["delivered", "cancelled"].includes(r.pickup.status);
 const HELP = { complete: "For online payments the refund is sent to the customer's payment method. For cash orders SmartCart refunds the customer by UPI or bank transfer, so you don't have to." };
 
 export function ReturnsTable({ api, actions = true }) {
@@ -50,9 +52,10 @@ export function ReturnsTable({ api, actions = true }) {
                 {r.note && <small className="block">"{r.note}"</small>}
                 <ReturnProgress status={r.status} />
                 {r.seller_note && <small className="muted block">Note: {r.seller_note}</small>}
+                {r.status === "approved" && r.pickup && <small className="block">🚚 {r.pickup.status === "delivered" ? "The item reached the seller. Check it and mark it received." : waitingForItem(r) ? `Pickup: ${r.pickup.status_label}${r.pickup.rider ? ` (${r.pickup.rider})` : ""}${r.pickup.courier_name ? ` (${r.pickup.courier_name} ${r.pickup.tracking_number})` : ""}. You can confirm receipt once it arrives.` : "No pickup needed."}</small>}
                 {r.status === "completed" && r.kind === "refund" && <small className="good block">Refund {money(r.refund_amount)} {String(r.refund_reference).startsWith("manual") ? "(SmartCart pays the customer)" : "(via payment gateway)"}</small>}
               </div>
-              {actions && <div className="ret-actions">{(NEXT[r.status] || []).map(([action, label, cls]) => (
+              {actions && <div className="ret-actions">{(NEXT[r.status] || []).filter(([action]) => !(action === "received" && waitingForItem(r))).map(([action, label, cls]) => (
                 <button key={action} className={`btn btn-sm ${cls}`} onClick={() => { setPending({ r, action, label }); setNote(""); }}>{label}</button>))}</div>}
             </article>))}</div>}
         {res.data && <div className="pad"><Pagination page={page} count={res.data.count} pageSize={10} onChange={setPage} /></div>}

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 import AreaCard from "../../components/AreaCard.jsx";
+import PickupCard from "../../components/PickupCard.jsx";
 import Spinner from "../../components/Spinner.jsx";
 import { deliveryApi } from "../../services/shop.js";
 const rs = (n) => `₹${Math.round(Number(n || 0)).toLocaleString("en-IN")}`;
@@ -27,9 +28,10 @@ export default function RiderHome() {
   const { me, reloadMe } = useOutletContext();
   const list = useAsync(() => deliveryApi.shipments(), []);
   const stats = useAsync(() => deliveryApi.stats(), []);
+  const pickups = useAsync(() => deliveryApi.pickups(), []);
 
   useEffect(() => {
-    const t = window.setInterval(() => { if (!document.hidden) { list.reload(); stats.reload(); } }, 20000);
+    const t = window.setInterval(() => { if (!document.hidden) { list.reload(); stats.reload(); pickups.reload(); } }, 20000);
     return () => window.clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -38,6 +40,7 @@ export default function RiderHome() {
   const current = active.find((s) => s.status === "out_for_delivery") || active[0];
   const queue = active.filter((s) => s !== current);
   const t = stats.data?.today;
+  const returns = pickups.data?.active || [];
 
   return (
     <>
@@ -54,9 +57,14 @@ export default function RiderHome() {
 
       {!me.is_available && <div className="rd-card"><b>You're off duty</b><small className="muted">Turn on duty (top right) so sellers can assign parcels to you.</small></div>}
 
+      {returns.length > 0 && <>
+        <h2>Return pickups · {returns.length}</h2>
+        <div className="rd-list">{returns.map((p) => <PickupCard key={p.id} p={p} onChanged={() => { pickups.reload(); stats.reload(); }} />)}</div>
+      </>}
+
       {list.error ? <div className="rd-card"><b className="rd-err">Couldn't load deliveries</b><small className="muted">{list.error}</small><button className="rd-btn soft" onClick={list.reload}>Try again</button></div>
         : list.loading && !list.data ? <div className="rd-empty"><Spinner /></div>
-        : !current ? <div className="rd-card rd-empty"><span>🛵</span><b>No deliveries right now</b><small>New parcels show up here as soon as a seller or admin assigns them to you.</small></div>
+        : !current ? (returns.length > 0 ? null : <div className="rd-card rd-empty"><span>🛵</span><b>No deliveries right now</b><small>New parcels show up here as soon as a seller or admin assigns them to you.</small></div>)
         : (
           <>
             <h2>Current delivery</h2>

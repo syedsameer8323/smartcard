@@ -17,6 +17,7 @@ const NAV = [
   ["/admin/products", "box", "Products"],
   ["/admin/categories", "list", "Categories"],
   ["/admin/returns", "box", "Returns"],
+  ["/admin/return-pickups", "truck", "Return pickups"],
   ["/admin/reviews", "star", "Reviews"],
   ["/admin/service-areas", "truck", "Delivery areas"],
   ["/admin/sellers", "store", "Sellers"],

@@ -40,6 +40,28 @@ function PayoutForm({ r, onSaved }) {
   );
 }
 
+/** Where the item is on its way back, and the code the rider needs when they collect it. */
+function PickupInfo({ r }) {
+  const p = r.pickup;
+  if (!p || p.status === "cancelled") return null;
+  const LINE = {
+    awaiting_partner: "We're arranging a pickup. Keep the item packed.",
+    assigned: p.rider ? `${p.rider} will collect it from you.` : "A rider will collect it from you.",
+    in_transit: p.mode === "courier" ? `Collected by ${p.courier_name || "the courier"} and on its way to the seller.` : "Collected and on its way to the seller.",
+    delivered: "The seller has the item and is checking it.",
+    failed_attempt: `We couldn't collect it${p.failure ? ` (${p.failure.toLowerCase()})` : ""}. We'll try again or contact you.`,
+  };
+  return (
+    <div className="payout-form">
+      <small><b>Pickup:</b> {LINE[p.status] || p.status_label}</small>
+      {p.mode === "courier" && p.tracking_number && <small className="muted block">Courier {p.courier_name} · tracking {p.tracking_number}{p.tracking_url ? <> · <a href={p.tracking_url} target="_blank" rel="noreferrer">track</a></> : null}</small>}
+      {p.pickup_code && ["assigned", "failed_attempt"].includes(p.status) && p.mode === "local" && (
+        <small className="block">Your pickup code: <b style={{ letterSpacing: ".2rem", fontSize: "1.1rem" }}>{p.pickup_code}</b> · tell it to the rider only when you hand over the item.</small>)}
+      <small className="muted block">Pickup address: {p.address}</small>
+    </div>
+  );
+}
+
 export function ReturnProgress({ status }) {
   if (status === "rejected" || status === "cancelled") return <span className={`ret-chip ${status === "rejected" ? "bad" : "wait"}`}>{status === "rejected" ? "Declined" : "Cancelled"}</span>;
   const at = STEPS.indexOf(status);
@@ -80,12 +102,13 @@ export default function Returns() {
                   {r.seller_note && <small className="block">Seller: {r.seller_note}</small>}
                   {r.status === "completed" && r.kind === "refund" && (
                     <small className="good block">
-                      {r.refund_reference === "queued" || (r.refund_reference && !r.refund_reference.startsWith("manual")) ? `Refund of ${money(r.refund_amount)} started to your original payment method.`
+                      {r.refund_reference === "queued" || (r.refund_reference && !r.refund_reference.startsWith("manual")) ? `Refund of ${money(r.refund_amount)} is being processed. SmartCart approves it and sends it to your original payment method.`
                         : r.refund_reference?.startsWith("manual:") ? `Refund of ${money(r.refund_amount)} sent to ${r.payout}. Reference ${r.refund_reference.slice(7)}.`
                         : r.payout ? `Refund of ${money(r.refund_amount)} will be sent to ${r.payout}, usually within 3 working days.`
                         : `Refund of ${money(r.refund_amount)} is waiting for your UPI or bank details.`}
                     </small>
                   )}
+                  {r.status === "approved" && <PickupInfo r={r} />}
                   {r.needs_payout && <PayoutForm r={r} onSaved={res.reload} />}
                 </div>
                 {r.status === "requested" && <button className="btn btn-outline btn-sm" disabled={busy === r.id} onClick={() => cancel(r.id)}>Cancel request</button>}
