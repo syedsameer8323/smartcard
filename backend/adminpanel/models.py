@@ -42,6 +42,9 @@ class PlatformSetting(models.Model):
     # Refunds to online payments wait for an admin to approve them (like cash-on-delivery refunds wait to be paid).
     # Turn this off to send them to Razorpay automatically.
     online_refunds_need_approval = models.BooleanField(default=True)
+    # Important in-app notifications are also sent by email (see shop/notification_emails.py).
+    email_notifications_enabled = models.BooleanField(default=True)
+    email_admin_alerts = models.BooleanField(default=True)   # include emails to admin accounts (approvals, failed refunds ...)
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     updated_at = models.DateTimeField(auto_now=True)
 

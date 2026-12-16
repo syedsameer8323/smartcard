@@ -83,7 +83,7 @@ class CourierEmailAndVerificationTests(ZoneBase):
     def test_a_failing_mail_server_never_blocks_shipping(self):
         s = self.far_shipment()
         self.login(self.seller)
-        with mock.patch("delivery.emails.send_mail", side_effect=OSError("smtp down")), self.captureOnCommitCallbacks(execute=True):
+        with mock.patch("delivery.emails.send_email", side_effect=OSError("smtp down")), self.captureOnCommitCallbacks(execute=True):
             self.login(self.admin)
             r = self.client.post(f"/api/admin/delivery/shipments/{s.id}/courier/", FORM, format="json")
         self.assertEqual(r.data["status"], "in_transit")

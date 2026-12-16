@@ -227,6 +227,16 @@ DEFAULT_FROM_EMAIL = os.environ.get(
     EMAIL_HOST_USER,
 )
 
+# Branded HTML emails (config/mailer.py).
+# EMAIL_LOGO_URL: public address of the logo shown in emails. Defaults to <FRONTEND_URL>/email-logo.png, which only
+#   works once the frontend is online (mail apps cannot reach http://localhost). To preview with a real logo locally,
+#   set EMAIL_LOGO_URL to the deployed site's /email-logo.png.
+# EMAIL_ASYNC: notification emails are sent in a background thread so pages stay fast (off while running tests).
+# SUPPORT_EMAIL: optional address shown in the email footer.
+EMAIL_LOGO_URL = os.environ.get("EMAIL_LOGO_URL", "").strip()
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "").strip()
+EMAIL_ASYNC = os.environ.get("EMAIL_ASYNC", "true").lower() == "true" and "test" not in sys.argv
+
 # =========================================================
 # FRONTEND URL
 # =========================================================
@@ -234,10 +244,25 @@ DEFAULT_FROM_EMAIL = os.environ.get(
 # Google Sign-In (OAuth client ID from Google Cloud Console; same value as VITE_GOOGLE_CLIENT_ID)
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
 
-FRONTEND_URL = os.environ.get(
-    "FRONTEND_URL",
-    "http://localhost:5173",
-).rstrip("/")
+def _is_local_host(url):
+    host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0].lower()
+    return host in ("localhost", "127.0.0.1", "0.0.0.0", "::1") or host.endswith(".local") or host.startswith(("192.168.", "10."))
+
+
+def _public_https(url):
+    """Links sent by email must be https on public sites: phones and mail apps refuse or break plain-http links."""
+    url = (url or "").strip().rstrip("/")
+    if url.startswith("http://") and not _is_local_host(url):
+        url = "https://" + url[len("http://"):]
+    return url
+
+
+# Address of the website, used in emails (buttons, logo) and password-reset links. Set FRONTEND_URL on Render to the
+# site's https address. If it is missing, the deployed site's origin from CORS_ALLOWED_ORIGINS is used instead of localhost.
+# FRONTEND_URL is ONE address. If several are listed (comma separated, like CORS_ALLOWED_ORIGINS), the first is used.
+FRONTEND_URL = _public_https(os.environ.get("FRONTEND_URL", "").split(",")[0])
+if not FRONTEND_URL or (_is_local_host(FRONTEND_URL) and not DEBUG):
+    FRONTEND_URL = next((_public_https(o) for o in CORS_ALLOWED_ORIGINS if not _is_local_host(o)), FRONTEND_URL or "http://localhost:5173")
 
 # =========================================================
 # RAZORPAY

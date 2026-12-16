@@ -18,6 +18,8 @@ export default function Settings() {
       seller_logistics_fee: String(Number(res.data.seller_logistics_fee ?? 0)),
       auto_assign_partners: !!res.data.auto_assign_partners,
       online_refunds_need_approval: res.data.online_refunds_need_approval !== false,
+      email_notifications_enabled: res.data.email_notifications_enabled !== false,
+      email_admin_alerts: res.data.email_admin_alerts !== false,
     });
   }, [res.data]);
 
@@ -60,6 +62,21 @@ export default function Settings() {
             Online refunds wait for an admin to approve them
           </label>
           <small className="muted">When on, refunds for online payments appear under Payments for you to approve (or to refund yourself), just like cash-on-delivery refunds. When off, they go to Razorpay automatically.</small>
+        </div>
+
+        <div className="adm-field">
+          <label htmlFor="s-mail" style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
+            <input id="s-mail" type="checkbox" checked={form.email_notifications_enabled} onChange={(e) => setForm({ ...form, email_notifications_enabled: e.target.checked })} />
+            Also email important notifications
+          </label>
+          <small className="muted">Refunds, returns, pickups, payouts, support replies and similar updates reach customers, sellers and delivery partners by email as well as in the app. Turn off to pause these emails (sign-in codes and order emails are not affected).</small>
+        </div>
+        <div className="adm-field">
+          <label htmlFor="s-mail-admin" style={{ display: "flex", gap: ".5rem", alignItems: "center" }}>
+            <input id="s-mail-admin" type="checkbox" disabled={!form.email_notifications_enabled} checked={form.email_admin_alerts} onChange={(e) => setForm({ ...form, email_admin_alerts: e.target.checked })} />
+            Email admins when something needs them
+          </label>
+          <small className="muted">New seller applications, refunds to approve or that failed, disputes, failed deliveries and support requests.</small>
         </div>
 
         <h3 style={{ margin: "1.2rem 0 .2rem" }}>How delivery pays for itself</h3>

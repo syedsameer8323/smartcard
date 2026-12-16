@@ -12,7 +12,7 @@ from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.models import update_last_login
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
+from config.mailer import send_email
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
@@ -82,46 +82,36 @@ class PublicThrottledView(APIView):
 
 
 def send_account_email(user):
-    subject = "Welcome to SmartCart"
-    message = (
-        f"Hi {user.name},\n\n"
-        "Thank you for creating your SmartCart account. Your account has been created successfully.\n\n"
-        "If you did not create this account, please contact our support team.\n\n"
-        "— SmartCart"
-    )
     try:
-        send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+        send_email(user.email, "Welcome to SmartCart", sync=True, heading="Welcome to SmartCart", name=(user.name or "").split(" ")[0], badge="Welcome",
+                   tone="success", paragraphs=["Thank you for creating your SmartCart account. Your account has been created successfully.",
+                                               "Good finds and smarter choices are waiting for you."],
+                   note="If you did not create this account, please contact our support team.", note_tone="warning", button=("Start shopping", "/"),
+                   footer_reason="You are receiving this email because an account was created with this address.")
     except Exception:
         # Account creation should not be undone because an email provider is temporarily unavailable.
         logger.exception("Could not send SmartCart registration email to user id=%s", user.pk)
 
 
 def send_login_notification(user):
-    subject = "New sign-in to your SmartCart account"
-    message = (
-        f"Hi {user.name},\n\n"
-        "Your SmartCart account was just signed in to after email verification.\n\n"
-        "If this wasn't you, reset your password immediately and contact support.\n\n"
-        "— SmartCart"
-    )
     try:
-        send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+        send_email(user.email, "New sign-in to your SmartCart account", sync=True, heading="New sign-in to your account",
+                   name=(user.name or "").split(" ")[0], badge="Security", tone="warning",
+                   paragraphs=["Your SmartCart account was just signed in to after email verification."],
+                   note="If this wasn't you, reset your password immediately and contact support.", note_tone="danger",
+                   button=("Reset my password", "/forgot-password"), footer_reason="You are receiving this email as a security alert for your SmartCart account.")
     except Exception:
         # Do not turn a completed login into a failure if notification email is temporarily unavailable.
         logger.exception("Could not send SmartCart login notification to user id=%s", user.pk)
 
 
 def send_otp_email(user, code):
-    subject = "Your SmartCart sign-in verification code"
-    message = (
-        f"Hi {user.name},\n\n"
-        f"Your SmartCart verification code is: {code}\n\n"
-        f"This code expires in {OTP_LIFETIME_MINUTES} minutes and can be used only once. "
-        "Do not share it with anyone.\n\n"
-        "If you did not try to sign in, you can ignore this email and consider changing your password.\n\n"
-        "— SmartCart"
-    )
-    send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email], fail_silently=False)
+    send_email(user.email, "Your SmartCart sign-in verification code", sync=True, heading="Your sign-in code", name=(user.name or "").split(" ")[0],
+               badge="Security", tone="info", code=code, code_label="Verification code",
+               paragraphs=["Use this code to finish signing in to SmartCart.", f"It expires in {OTP_LIFETIME_MINUTES} minutes and can be used only once."],
+               note="Do not share this code with anyone. If you did not try to sign in, you can ignore this email and consider changing your password.",
+               note_tone="warning", preheader=f"Your SmartCart verification code is {code}",
+               footer_reason="You are receiving this email because someone tried to sign in to your SmartCart account.")
 
 
 def create_otp_challenge(user):
@@ -162,16 +152,13 @@ def _new_code():
 
 
 def send_registration_otp_email(name, email, code):
-    subject = "Verify your email to create your SmartCart account"
-    message = (
-        f"Hi {name},\n\n"
-        f"Your SmartCart email verification code is: {code}\n\n"
-        f"This code expires in {OTP_LIFETIME_MINUTES} minutes and can be used only once. "
-        "Your account is created only after you enter it. Do not share it with anyone.\n\n"
-        "If you did not try to sign up, you can ignore this email and no account will be created.\n\n"
-        "— SmartCart"
-    )
-    send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [email], fail_silently=False)
+    send_email(email, "Verify your email to create your SmartCart account", sync=True, heading="Verify your email", name=(name or "").split(" ")[0],
+               badge="Welcome", tone="info", code=code, code_label="Verification code",
+               paragraphs=["Enter this code on SmartCart to finish creating your account.",
+                           f"It expires in {OTP_LIFETIME_MINUTES} minutes and can be used only once. Your account is created only after you enter it."],
+               note="Do not share this code with anyone. If you did not try to sign up, you can ignore this email and no account will be created.",
+               note_tone="warning", preheader=f"Your SmartCart verification code is {code}",
+               footer_reason="You are receiving this email because someone used this address to sign up for SmartCart.")
 
 
 def _create_user_from_pending(pending):
@@ -832,13 +819,10 @@ class ForgotPasswordView(PublicThrottledView):
             token = default_token_generator.make_token(user)
             link = f"{settings.FRONTEND_URL}/reset-password?uid={uid}&token={token}"
             try:
-                send_mail(
-                    "Reset your SmartCart password",
-                    f"Reset your password using this link: {link}",
-                    settings.DEFAULT_FROM_EMAIL,
-                    [user.email],
-                    fail_silently=False,
-                )
+                send_email(user.email, "Reset your SmartCart password", sync=True, heading="Reset your password", name=(user.name or "").split(" ")[0],
+                           badge="Security", tone="info", paragraphs=["We received a request to reset the password for your SmartCart account. Use the button below to choose a new one."],
+                           note="If you did not ask for this, you can ignore this email. Your password will not change until you use the link.", note_tone="warning",
+                           button=("Reset my password", link), footer_reason="You are receiving this email because a password reset was requested for your SmartCart account.")
             except Exception:
                 logger.exception("Could not send password reset email to user id=%s", user.pk)
         return Response({"message": "If an account exists for that email, a reset link has been sent."})

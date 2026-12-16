@@ -1,8 +1,6 @@
 """'Notify me when back in stock' for customers."""
 import logging
 
-from django.conf import settings
-from django.core.mail import send_mail
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -10,6 +8,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from catalog.models import Product
+from config.mailer import send_email
 from users.permissions import IsCustomer
 
 from .models import StockAlert
@@ -28,13 +27,11 @@ def notify_back_in_stock(product_id):
     for alert in alerts:
         notify(alert.user, "stock", "Back in stock", f"{product.name} is available again.", f"/product/{product.id}")
         if alert.user.email:
-            frontend = getattr(settings, "FRONTEND_URL", "").rstrip("/")
-            try:
-                send_mail(f"{product.name} is back in stock",
-                          f"Good news! {product.name} is available again on SmartCart.\n\n{frontend}/product/{product.id}\n\nStock is limited, so order soon.",
-                          getattr(settings, "DEFAULT_FROM_EMAIL", None), [alert.user.email], fail_silently=True)
-            except Exception:  # an email problem must never block the stock update
-                logger.exception("Back-in-stock email failed for alert %s", alert.pk)
+            send_email(alert.user.email, f"{product.name} is back in stock", sync=False, heading=f"{product.name} is back in stock",
+                       name=(alert.user.name or "").split(" ")[0], badge="Back in stock", tone="success",
+                       paragraphs=[f"Good news! {product.name} is available again on SmartCart.", "Stock is limited, so order soon."],
+                       button=("View the product", f"/product/{product.id}"),
+                       footer_reason="You asked us to tell you when this product is back.")
     StockAlert.objects.filter(pk__in=[a.pk for a in alerts]).update(notified_at=timezone.now())
     return len(alerts)
 

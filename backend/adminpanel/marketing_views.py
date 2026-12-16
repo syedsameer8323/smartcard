@@ -176,12 +176,13 @@ class SettingSerializer(serializers.ModelSerializer):
     class Meta:
         model = PlatformSetting
         fields = ("shipping_fee", "free_shipping_above", "gst_percent", "return_window_days", "delivery_partner_fee", "local_delivery_km",
-                  "auto_assign_partners", "seller_logistics_fee", "online_refunds_need_approval")
+                  "auto_assign_partners", "seller_logistics_fee", "online_refunds_need_approval", "email_notifications_enabled", "email_admin_alerts")
         # Shipping is always free for customers, so these two are fixed at 0 and cannot be changed any more.
         read_only_fields = ("shipping_fee", "free_shipping_above")
         extra_kwargs = {"delivery_partner_fee": {"required": False}, "local_delivery_km": {"required": False},
                         "auto_assign_partners": {"required": False}, "seller_logistics_fee": {"required": False},
-                        "online_refunds_need_approval": {"required": False}}
+                        "online_refunds_need_approval": {"required": False}, "email_notifications_enabled": {"required": False},
+                        "email_admin_alerts": {"required": False}}
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

@@ -14,8 +14,10 @@ logger = logging.getLogger(__name__)
 KEEP_LATEST = 40  # per person; older ones are pruned when a new one arrives
 
 
-def notify(user, kind, title, message="", link=""):
-    """Create a notification for `user` (ignored for guests / missing users)."""
+def notify(user, kind, title, message="", link="", email=None):
+    """Create a notification for `user` (ignored for guests / missing users).
+
+    Important ones are also emailed: see shop/notification_emails.py for the list. email=True/False overrides that."""
     if user is None or not getattr(user, "pk", None):
         return None
     note = CustomerNotification.objects.create(user=user, kind=kind, title=title[:160], message=message[:500], link=link[:200])
@@ -23,6 +25,9 @@ def notify(user, kind, title, message="", link=""):
     stale = list(stale)
     if stale:
         CustomerNotification.objects.filter(id__in=stale).delete()
+    if email is not False:
+        from .notification_emails import email_for_notification
+        email_for_notification(user, title, message, link, force=email is True)
     return note
 
 
@@ -32,10 +37,10 @@ def notify_admins(kind, title, message="", link=""):
         notify(admin, kind, title, message, link)
 
 
-def notify_safely(user, kind, title, message="", link=""):
+def notify_safely(user, kind, title, message="", link="", email=None):
     """notify() for places where a notification problem must never undo the real action (a payout, an approval ...)."""
     try:
-        return notify(user, kind, title, message, link)
+        return notify(user, kind, title, message, link, email=email)
     except Exception:  # noqa: BLE001
         logger.exception("Could not notify user %s: %s", getattr(user, "pk", None), title)
         return None

@@ -773,7 +773,7 @@ def complete_return(shipment_id, *, seller=None):
     s.partner_fee = PlatformSetting.load().delivery_partner_fee if s.partner_id and s.managed_by == ManagedBy.PLATFORM else 0
     s.save(update_fields=["status", "returned_at", "partner_fee", "updated_at"])
     msg = f" ₹{refunded} is being refunded to your original payment method." if refunded else ""
-    notify_safely(order.user, "order", "Order cancelled", f"Order {order.code} could not be delivered and was cancelled.{msg}", "/orders")
+    notify_safely(order.user, "order", "Order cancelled", f"Order {order.code} could not be delivered and was cancelled.{msg}", "/orders", email=True)
     return s
 
 
