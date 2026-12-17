@@ -365,6 +365,12 @@ class LoginView(PublicThrottledView):
             )
 
         user = serializer.validated_data["user"]
+                # --- TEMPORARY (testing): admin signs in without the emailed code ---
+        if user.role == Role.ADMIN:
+            payload = issue_tokens(user)
+            record_activity(user, UserActivity.Kind.SECURITY, "login", "Signed in without a code (testing)", request)
+            return Response({"message": "Login successful.", "otp_required": False, **payload}, status=status.HTTP_200_OK)
+        # --- END TEMPORARY ---
         # A delivery partner's remembered phone skips the emailed code (password still required).
         if valid_device(user, request.data.get("device_token")):
             payload = issue_tokens(user)

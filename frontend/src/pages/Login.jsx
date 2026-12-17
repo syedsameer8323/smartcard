@@ -17,7 +17,8 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [captchaToken, setCaptchaToken] = useState(null);
   const captchaRef = useRef(null);
-  const { login } = useAuth();
+  // const { login } = useAuth();
+  const { login, acceptSession } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const notice = location.state?.message;
@@ -48,6 +49,13 @@ export default function Login() {
         password: form.password,
         recaptcha_token: token,
       });
+            // TEMPORARY (testing): admin gets a session straight away, without a code
+      if (result.otp_required === false && result.access) {
+        acceptSession(result, form.remember);
+        navigate("/admin", { replace: true });
+        return;
+      }
+      // end of temporary test code
       if (result.otp_required && result.challenge_id) {
         navigate("/verify-otp", {
           replace: true,
